@@ -99,7 +99,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
             }
             if (helper.visibleColumns.includes(key) && !key.includes('.')) {
                 const derivedAlias = `ord_${key}`;
-                inner.addSelect(helper.getFieldWithAlias(key), derivedAlias);
+                inner.addSelect(helper.getColumnSql(key), derivedAlias);
                 orderPlan.push({ alias: derivedAlias, dir: order[key] });
                 continue;
             }

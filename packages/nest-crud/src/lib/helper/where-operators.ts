@@ -129,8 +129,17 @@ const between = (isBetween: boolean): WhereOperatorHandler => ({ column, value, 
 // ---- Built-in operators (behaviour-identical to the previous switch) ----
 const builtins: Record<string, WhereOperatorHandler> = {
     // Equality
-    $eq: ({ column, value, param }) => ({ query: `${column} = :${param}`, params: { [param]: value } }),
-    $ne: ({ column, value, param }) => ({ query: `${column} != :${param}`, params: { [param]: value } }),
+    // `null` compares with IS [NOT] NULL (`= NULL` never matches); an array means IN.
+    $eq: (ctx) => {
+        if (ctx.value === null || ctx.value === undefined) return { query: `${ctx.column} IS NULL`, params: {} };
+        if (Array.isArray(ctx.value)) return builtins.$in(ctx);
+        return { query: `${ctx.column} = :${ctx.param}`, params: { [ctx.param]: ctx.value } };
+    },
+    $ne: (ctx) => {
+        if (ctx.value === null || ctx.value === undefined) return { query: `${ctx.column} IS NOT NULL`, params: {} };
+        if (Array.isArray(ctx.value)) return builtins.$notIn(ctx);
+        return { query: `${ctx.column} != :${ctx.param}`, params: { [ctx.param]: ctx.value } };
+    },
     // Case-insensitive equality (v2.1)
     $ieq: ({ column, value, param, dbType }) => ({
         query: `LOWER(${convertToText(column, dbType)}) = LOWER(:${param})`,
@@ -206,16 +215,17 @@ const builtins: Record<string, WhereOperatorHandler> = {
     },
 
     // Null
-    $isNull: ({ column }) => ({ query: `${column} IS NULL`, params: {} }),
-    $isNotNull: ({ column }) => ({ query: `${column} IS NOT NULL`, params: {} }),
+    // `false` asks for the opposite: { $isNull: false } is IS NOT NULL.
+    $isNull: ({ column, value }) => ({ query: `${column} IS ${value === false ? 'NOT ' : ''}NULL`, params: {} }),
+    $isNotNull: ({ column, value }) => ({ query: `${column} IS ${value === false ? '' : 'NOT '}NULL`, params: {} }),
 
     // Range
     $between: between(true),
     $notBetween: between(false),
 
     // Boolean
-    $isTrue: ({ column }) => ({ query: `${column} IS TRUE`, params: {} }),
-    $isFalse: ({ column }) => ({ query: `${column} IS FALSE`, params: {} }),
+    $isTrue: ({ column, value }) => ({ query: `${column} IS ${value === false ? 'FALSE' : 'TRUE'}`, params: {} }),
+    $isFalse: ({ column, value }) => ({ query: `${column} IS ${value === false ? 'TRUE' : 'FALSE'}`, params: {} }),
 };
 
 for (const [operator, handler] of Object.entries(builtins)) {

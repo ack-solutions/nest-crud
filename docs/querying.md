@@ -81,10 +81,16 @@ the full form is `{ "field": { "$operator": value } }`.
 | `$in` `$notIn` | in / not in a list | `{ "id": { "$in": ["a", "b"] } }` |
 | `$inL` `$notinL` | case-insensitive in / not in | `{ "code": { "$inL": ["us", "uk"] } }` |
 | `$between` `$notBetween` | range (2-element array) | `{ "age": { "$between": [18, 65] } }` |
-| `$isNull` `$isNotNull` | null checks | `{ "deletedAt": { "$isNull": true } }` |
+| `$isNull` `$isNotNull` | null checks (`false` asks for the opposite) | `{ "deletedAt": { "$isNull": true } }` |
 | `$isTrue` `$isFalse` | boolean checks | `{ "isActive": { "$isTrue": true } }` |
 | `$contArr` `$intersectsArr` | Postgres array contains / overlaps | `{ "tags": { "$contArr": ["a"] } }` |
 | `$exists` `$notExists` | relation has / has no related rows | `{ "posts": { "$exists": true } }` |
+
+A plain `null` (or `{ "$eq": null }`) means `IS NULL`, `{ "$ne": null }` means
+`IS NOT NULL`, and an array as the value means `IN`: `{ "status": ["a", "b"] }`.
+
+To filter or sort on a relation's column (`"owner.name"`), the relation must be in
+`relations`; otherwise the request is a `400` that names the relation to add.
 
 Combine conditions with `$and` / `$or` (they take an array of sub-conditions):
 

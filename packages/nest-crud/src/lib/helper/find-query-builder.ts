@@ -66,6 +66,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
             // Build WHERE conditions after everything else is set up
             if (options?.where) {
                 this.whereQueryBuilder.build(options.where);
+                this.collectRelationWhereKeys(options.where);
             }
 
             // Handle ordering
@@ -87,6 +88,9 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
      * Build select fields using addSelect for main entity fields
      */
     private buildSelect(select?: string[]) {
+        if (select !== undefined && select !== null && !(Array.isArray(select) && select.every((f) => typeof f === 'string'))) {
+            throw new BadRequestException('Invalid select: expected an array of field names');
+        }
         if (!select || select.length === 0) {
             // Default projection excludes hidden columns.
             this.helper.visibleColumns.forEach(col => {
@@ -106,12 +110,32 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
         }
 
         for (const field of fields) {
+            if (!this.helper.isAllowedField(field)) {
+                throw new BadRequestException(`Invalid select field: '${field}'`);
+            }
             this.helper.selectedFields.add(this.helper.getFieldWithAlias(field));
         }
     }
 
     /** Order keys that are not root columns; validated by {@link assertOrderKeys}. */
     private pendingOrderKeys: string[] = [];
+    /** Relation columns named in the top-level `where`; their relation must be joined. */
+    private pendingWhereKeys: string[] = [];
+
+    private collectRelationWhereKeys(where: any): void {
+        if (!where || typeof where !== 'object') return;
+        if (Array.isArray(where)) {
+            where.forEach((w) => this.collectRelationWhereKeys(w));
+            return;
+        }
+        for (const key of Object.keys(where)) {
+            if (key === '$and' || key === '$or') {
+                this.collectRelationWhereKeys(where[key]);
+            } else if (key.includes('.') && !this.helper.entityColumns.includes(key)) {
+                this.pendingWhereKeys.push(key);
+            }
+        }
+    }
 
     /**
      * Reject order keys the final query cannot sort on, with a `400` instead of a
@@ -120,6 +144,14 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
      * executed, after the read hooks have run (they may add joins or computed selects).
      */
     public assertOrderKeys(builder: SelectQueryBuilder<T>): void {
+        for (const key of this.pendingWhereKeys) {
+            const alias = key.split('.').slice(0, -1).join('_');
+            if (!builder.expressionMap.aliases.some((a) => a.name === alias)) {
+                throw new BadRequestException(
+                    `Cannot filter by '${key}': add '${key.split('.').slice(0, -1).join('.')}' to relations`,
+                );
+            }
+        }
         for (const key of this.pendingOrderKeys) {
             if (key.includes('.')) {
                 const alias = key.split('.').slice(0, -1).join('_');
@@ -137,8 +169,15 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
 
     private buildOrder(order: Record<string, OrderDirectionEnum>) {
         const quote = this.helper.getIdentifierQuote();
+        if (!order || typeof order !== 'object' || Array.isArray(order)) {
+            throw new BadRequestException('Invalid order: expected an object like { "createdAt": "DESC" }');
+        }
         // Don't call orderBy which overwrites everything, just use addOrderBy
         for (const key in order) {
+            const direction = String(order[key]).toUpperCase();
+            if (direction !== 'ASC' && direction !== 'DESC') {
+                throw new BadRequestException(`Invalid order direction for '${key}': use ASC or DESC`);
+            }
             // Never order by a hidden column/relation (reject like an unknown field).
             if (this.helper.isHiddenField(key)) {
                 throw new BadRequestException(`Invalid order field: '${key}'`);
@@ -170,7 +209,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
                 const unquoted = key.replace(new RegExp(quote, 'g'), '');
                 orderByExpression = `${quote}${unquoted}${quote}`;
             }
-            this.builder.addOrderBy(orderByExpression, order[key]);
+            this.builder.addOrderBy(orderByExpression, direction as 'ASC' | 'DESC');
         }
     }
 

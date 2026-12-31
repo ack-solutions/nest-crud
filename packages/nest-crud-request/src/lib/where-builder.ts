@@ -89,10 +89,12 @@ export class WhereBuilder {
                 field = args[0];
                 value = args[1];
 
-                if (typeof value === 'object') {
+                // An operator object ({ $gt: 5 }) is used as is; null, a Date, an array
+                // or any other value is compared with $eq.
+                if (value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
                     const firstKey = Object.keys(value)[0];
                     // if the first key is a operator, update the value with the operator
-                    if (firstKey.startsWith('$')) {
+                    if (firstKey?.startsWith('$')) {
                         this.updateCondition({ [field]: value }, type);
                     } else {
                         this.updateCondition({ [field]: { [WhereOperatorEnum.EQ]: value } }, type);

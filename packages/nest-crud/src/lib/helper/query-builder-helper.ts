@@ -112,6 +112,36 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
     }
 
     /**
+     * The quoted SQL column for a field path, for raw SQL fragments (`WHERE`, raw
+     * selects): uses the column's **database** name, which differs from the property
+     * name under `@Column({ name })` or a naming strategy. `owner.fullName` resolves
+     * through the relation to `"owner"."full_name"`.
+     */
+    public getColumnSql(field: string): string {
+        const quote = this.getIdentifierQuote();
+        const q = (id: string) => `${quote}${id}${quote}`;
+        const root = this.repository.metadata.columns.find(
+            (c) => (c.embeddedMetadata ? c.propertyPath : c.propertyName) === field,
+        );
+        if (root) {
+            return `${q(this.rootAlias)}.${q(root.databaseName)}`;
+        }
+        const parts = field.split('.');
+        let metadata: EntityMetadata | undefined = this.repository.metadata;
+        for (let i = 0; metadata && i < parts.length - 1; i++) {
+            metadata = metadata.relations.find((rel) => rel.propertyName === parts[i])?.inverseEntityMetadata;
+        }
+        const last = parts[parts.length - 1];
+        const column = parts.length > 1
+            ? metadata?.columns.find((c) => c.propertyName === last || c.propertyPath === last)
+            : undefined;
+        if (!column) {
+            return this.getFieldWithAlias(field);
+        }
+        return `${q(parts.slice(0, -1).join('_'))}.${q(column.databaseName)}`;
+    }
+
+    /**
      * Get relation metadata for a given field path
      */
     public getRelationMetadata(field: string) {
@@ -316,7 +346,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
             throw new BadRequestException(`Unknown relation '${relationPath}' for aggregate`);
         }
         if (relation.isManyToMany) {
-            throw new BadRequestException(`Aggregates over many-to-many relations are not supported ('${relationPath}')`);
+            throw new BadRequestException(`Aggregates and $exists over many-to-many relations are not supported ('${relationPath}')`);
         }
 
         // The FK lives on the child for one-to-many / inverse one-to-one; otherwise
@@ -369,8 +399,12 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         }
 
         const parts = spec.field.split('.');
-        const column = parts[parts.length - 1];
         const relationPath = parts.slice(0, -1).join('.');
+        const columnProperty = parts[parts.length - 1];
+        const column = this.repository.metadata.relations
+            .find((rel) => rel.propertyName === relationPath)?.inverseEntityMetadata
+            .columns.find((c) => c.propertyName === columnProperty || c.propertyPath === columnProperty)
+            ?.databaseName ?? columnProperty;
         const fn = String(spec.fn).toLowerCase();
 
         const { table, alias, condition } = this.correlation(relationPath);
@@ -391,7 +425,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         // The subquery ends in its correlation WHERE; an optional per-aggregate
         // filter is appended (as ` AND (...)`) by the AggregateQueryBuilder.
         const sql = `SELECT ${expr} FROM ${quote}${table}${quote} ${quote}${alias}${quote} WHERE ${condition}`;
-        return { as: spec.as, sql, numeric: this.isNumericAggregate(fn, relationPath, column), alias, relationPath };
+        return { as: spec.as, sql, numeric: this.isNumericAggregate(fn, relationPath, columnProperty), alias, relationPath };
     }
 
     /** Whether an aggregate's raw result should be coerced to a JS number. */

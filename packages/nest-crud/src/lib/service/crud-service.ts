@@ -680,16 +680,18 @@ export class CrudService<T extends BaseEntity> {
             total: 0,
         }
 
-        const primaryColumn = this.repository.metadata.primaryColumns[0].propertyName;
         const sumColumns = this.resolveSumColumns(request?.sum);
         const escape = (name: string) => this.repository.manager.connection.driver.escape(name);
+        // Database column names (not property names), quoted for the connected database.
+        // DISTINCT: a to-many relation joined for filtering must not count a row twice.
+        const countSql = `COUNT(DISTINCT ${escape(query.alias)}.${escape(this.repository.metadata.primaryColumns[0].databaseName)})`;
         const addSums = () => sumColumns.forEach(({ propertyName, databaseName }) => {
             query.addSelect(`COALESCE(SUM(${escape(query.alias)}.${escape(databaseName)}), 0)`, `sum_${propertyName}`);
         });
 
         // No groupByKey: return total count (and overall sums)
         if (!groupByKey) {
-            query.select(`COUNT("${query.alias}"."${primaryColumn}")`, 'count');
+            query.select(countSql, 'count');
             addSums();
             const response = await query.getRawOne() as Record<string, any> | undefined;
             result.total = Number(response?.count) || 0;
@@ -702,7 +704,10 @@ export class CrudService<T extends BaseEntity> {
 
         // Normalize and validate groupByKey
         const groupKeys = Array.isArray(groupByKey) ? uniq(groupByKey) : [groupByKey];
-        const validColumns = this.repository.metadata.columns.map(col => col.propertyName);
+        // Hidden columns can't be grouped on: the groups would list their values.
+        const hiddenColumns = getHiddenFields(this.repository.metadata.target);
+        const groupColumns = this.repository.metadata.columns.filter(col => !col.embeddedMetadata && !hiddenColumns.has(col.propertyName));
+        const validColumns = groupColumns.map(col => col.propertyName);
         const invalidKeys = groupKeys.filter(key => !validColumns.includes(key));
 
         if (invalidKeys.length) {
@@ -715,11 +720,13 @@ export class CrudService<T extends BaseEntity> {
         }
 
         // Add COUNT, sums and groupings
-        query.select(`COUNT("${query.alias}"."${primaryColumn}")`, 'count');
+        query.select(countSql, 'count');
         addSums();
         groupKeys.forEach(key => {
-            query.addSelect(`"${query.alias}"."${key}"`, key);
-            query.addGroupBy(`"${query.alias}"."${key}"`);
+            const column = groupColumns.find(col => col.propertyName === key)!;
+            const sql = `${escape(query.alias)}.${escape(column.databaseName)}`;
+            query.addSelect(sql, key);
+            query.addGroupBy(sql);
         });
         query.limit(1000);
 
@@ -783,7 +790,7 @@ export class CrudService<T extends BaseEntity> {
         // `?withDeleted=true`).
         await this.applySoftDeleteAccess(parsedOptions, { id, ...query });
 
-        const queryBuilder = new FindQueryBuilder(this.repository);
+        const queryBuilder = this.createFindQueryBuilder();
 
         const whereWithId = {
             ...(parsedOptions?.where || {}),

@@ -49,7 +49,7 @@ export class WhereQueryBuilder {
     /** Default resolver: real entity columns, validated by the allowlist (used for WHERE). */
     private get defaultResolver(): LhsResolver {
         return (key) => ({
-            expr: this.helper.getFieldWithAlias(key),
+            expr: this.helper.getColumnSql(key),
             allowed: this.helper.isAllowedField(key),
         });
     }
@@ -185,7 +185,7 @@ export class WhereQueryBuilder {
                     }
                 }
             }
-            // Handle simple equality conditions
+            // Handle simple equality conditions (null → IS NULL, array → IN; see $eq)
             else {
                 const { query, params: subParams } = this.parseWhereObjectToQueryAndParams(column, value);
                 if (query) {
