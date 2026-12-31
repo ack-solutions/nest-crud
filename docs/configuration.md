@@ -14,7 +14,7 @@
 | `select` | string[] | Default columns to select when the request doesn't specify `select`. |
 | `hiddenFields` | string[] | Columns/relations to hide from the entire query surface (never selected, rejected in `where`/`order`/`aggregates`). Per-controller alternative to the [`@CrudHidden()`](./querying.md#hiding-sensitive-fields) decorator. |
 | `query.relations` | string[] | Relations always joined for this controller. |
-| `messages` | object | Override delete/restore/reorder response messages (i18n) — `{ deleted, noItemsToDelete, restored, reordered }`. |
+| `messages` | object | Override response messages (i18n) — `{ deleted, noItemsToDelete, restored, reordered, notFound }`. `notFound` is the text of every 404. |
 | `validation` | ValidationPipeOptions \| false | Options for the per-route `ValidationPipe`, or `false` to disable generated validation. |
 | `dto.create` / `dto.update` | class | Custom request-body DTOs. When omitted, a DTO derived from the entity (minus `id`/timestamps) is used. |
 | `debug` | boolean | Verbose query logging (also toggled by the `NEST_CRUD_DEBUG` env var). |
@@ -99,6 +99,7 @@ English default.
     deleted: 'Utilisateur supprimé',
     restored: 'Utilisateur restauré',
     reordered: 'Ordre mis à jour',
+    notFound: 'Introuvable',
     noItemsToDelete: 'Aucun élément à supprimer',
   },
 })

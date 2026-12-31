@@ -22,6 +22,9 @@ For validation errors, `message` is an array of strings.
 
 - Malformed JSON in `where` / `relations` / `order` / `select` / `aggregates` / `having`.
 - An **unknown filter field** in `where` (only real columns and relation paths are allowed).
+- An **unknown relation** in `relations` (top level or nested).
+- Ordering by a relation column whose relation isn't loaded (`order={"profile.bio":…}`
+  without `relations=["profile"]`) — the message names the relation to add.
 - An **unknown `order` key** — a column/alias the query doesn't expose. (Unknown order
   keys are rejected rather than silently ignored; see [Migration](./migration.md).)
 - A [**hidden field**](./querying.md#hiding-sensitive-fields) (`@CrudHidden()` /
@@ -41,6 +44,10 @@ For validation errors, `message` is an array of strings.
 - Any failure from your DTO / `class-validator` rules (when validation is enabled).
 
 ## What raises `404`
+
+The 404 never includes the search criteria. Its text is `<Entity> not found` for
+`findOne` / `update` and `Record not found` for `delete` / `restore` /
+`deleteFromTrash`; set `messages.notFound` to use your own text for all of them.
 
 `findOne`, `update`, `delete`, `restore`, and `deleteFromTrash` throw
 `NotFoundException` when no row matches the id/criteria — including an id that isn't

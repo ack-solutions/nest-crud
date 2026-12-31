@@ -38,6 +38,8 @@ export interface CrudMessages {
     noItemsToDelete?: string;
     restored?: string;
     reordered?: string;
+    /** Text of the 404 answered when a row is not found (all by-id routes). */
+    notFound?: string;
 }
 
 export interface CrudOptions {

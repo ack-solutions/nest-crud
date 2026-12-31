@@ -291,4 +291,16 @@ describePg('Postgres e2e (real database)', () => {
       expect(res.body.items.map((u: any) => u.firstName)).toEqual(['Alice']);
     });
   });
+
+  describe('mistakes in the request answer 400, not 500', () => {
+    it('unknown relation, unknown order field, order by a relation that is not loaded', async () => {
+      await seed();
+      await http().get('/users').query({ relations: JSON.stringify(['nope']) }).expect(400);
+      await http().get('/users').query({ order: JSON.stringify({ nope: 'ASC' }) }).expect(400);
+      await http().get('/posts').query({ order: JSON.stringify({ 'author.firstName': 'ASC' }) }).expect(400);
+      await http().get('/posts').query({ relations: JSON.stringify(['author']), order: JSON.stringify({ 'author.firstName': 'ASC' }) }).expect(200);
+      const gone = await http().delete('/users/3f0e1a52-0000-4000-8000-000000000000').expect(404);
+      expect(gone.body.message).toBe('Record not found');
+    });
+  });
 });

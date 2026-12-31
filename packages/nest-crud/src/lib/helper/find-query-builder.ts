@@ -110,6 +110,31 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
         }
     }
 
+    /** Order keys that are not root columns; validated by {@link assertOrderKeys}. */
+    private pendingOrderKeys: string[] = [];
+
+    /**
+     * Reject order keys the final query cannot sort on, with a `400` instead of a
+     * database error: a relation column whose relation is not joined, and a name that
+     * is neither a column nor a selected alias. Call it on the builder that will be
+     * executed, after the read hooks have run (they may add joins or computed selects).
+     */
+    public assertOrderKeys(builder: SelectQueryBuilder<T>): void {
+        for (const key of this.pendingOrderKeys) {
+            if (key.includes('.')) {
+                const alias = key.split('.').slice(0, -1).join('_');
+                const relation = key.split('.').slice(0, -1).join('.');
+                if (!builder.expressionMap.aliases.some((a) => a.name === alias)) {
+                    throw new BadRequestException(
+                        `Cannot order by '${key}': add '${relation}' to relations`,
+                    );
+                }
+            } else if (!builder.expressionMap.selects.some((s) => s.aliasName === key)) {
+                throw new BadRequestException(`Invalid order field: '${key}'`);
+            }
+        }
+    }
+
     private buildOrder(order: Record<string, OrderDirectionEnum>) {
         const quote = this.helper.getIdentifierQuote();
         // Don't call orderBy which overwrites everything, just use addOrderBy
@@ -120,8 +145,22 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
             }
 
             let orderByExpression: string;
+            const isColumn = this.helper.entityColumns.includes(key);
             const hasDot = key.includes('.');
-            if (hasDot || this.helper.entityColumns.includes(key)) {
+            if (!isColumn && hasDot) {
+                // A relation column: it must be a real column of a real relation. Whether
+                // that relation is joined is checked later (see assertOrderKeys), since a
+                // read hook may add the join.
+                if (!this.helper.isAllowedField(key)) {
+                    throw new BadRequestException(`Invalid order field: '${key}'`);
+                }
+                this.pendingOrderKeys.push(key);
+            } else if (!isColumn) {
+                // Not a column: only valid if something selects it under this alias
+                // (e.g. a computed column added by a read hook) — checked later.
+                this.pendingOrderKeys.push(key);
+            }
+            if (hasDot || isColumn) {
                 // Relation path (e.g. "profile.name") – use alias and preserve quotes for DB
                 const field = this.helper.getFieldWithAlias(key);
                 orderByExpression = this.helper.cleanFieldName(field);
