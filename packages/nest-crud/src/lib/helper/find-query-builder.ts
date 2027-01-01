@@ -27,58 +27,88 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
         return this.builder;
     }
 
+    /** The per-query helper (alias, database, field resolution). Internal. */
+    getHelper() {
+        return this.helper;
+    }
+
     /**
-     * Convert IFindManyOptions to TypeORM's native FindManyOptions
+     * The part of a query that decides **which rows** match: the soft-delete flags,
+     * the relations a filter needs, and `where`. Every read goes through this one
+     * method (lists, find-one, counts and the first phase of aggregate lists), so a
+     * rule added here applies to all of them.
+     *
+     * @param joinRelations Join `options.relations` (needed when a filter uses them).
+     */
+    filter(options: IFindManyOptions, joinRelations = true) {
+        const deleteDate = this.repository.metadata.deleteDateColumn;
+        if (options.withDeleted || (options.onlyDeleted && deleteDate)) {
+            this.builder.withDeleted();
+        }
+        if (options.onlyDeleted && deleteDate) {
+            this.builder.andWhere(`${this.builder.alias}.${deleteDate.propertyName} IS NOT NULL`);
+        }
+
+        if (joinRelations && options.relations) {
+            this.joinQueryBuilder.build(options.relations);
+        }
+
+        if (options.where) {
+            this.whereQueryBuilder.build(options.where);
+            this.collectRelationWhereKeys(options.where);
+        }
+        return this.builder;
+    }
+
+    /**
+     * Build a list query: paging, the selected columns, {@link filter}, and order.
      */
     build(options?: IFindManyOptions) {
         if (options) {
             const findOptions: FindManyOptions<T> = {};
-
-            // Handle basic pagination
             if (options.take !== undefined) {
                 findOptions.take = Number(options.take);
             }
             if (options.skip !== undefined) {
                 findOptions.skip = Number(options.skip);
             }
-
-            // Handle soft delete options
-            if (options.withDeleted) {
-                findOptions.withDeleted = true;
-            }
-            if (options?.onlyDeleted && this.repository.metadata.deleteDateColumn) {
-                findOptions.withDeleted = true;
-                this.builder.andWhere(`${this.builder.alias}.${this.repository.metadata.deleteDateColumn.propertyName} IS NOT NULL`);
-            }
-
             this.builder.setFindOptions(findOptions);
 
-            // Handle select after relations are established
-
             this.buildSelect(options.select);
+            this.filter(options);
 
-
-            // Handle relations first so they're available for where clauses
-            if (options.relations) {
-                this.joinQueryBuilder.build(options.relations);
-            }
-
-            // Build WHERE conditions after everything else is set up
-            if (options?.where) {
-                this.whereQueryBuilder.build(options.where);
-                this.collectRelationWhereKeys(options.where);
-            }
-
-            // Handle ordering
             if (options.order) {
                 this.buildOrder(options.order);
             }
         }
 
-
         this.builder.select(Array.from(this.helper.selectedFields));
 
         return this.builder;
+    }
+
+    /**
+     * Last step before a list runs, after the read hooks: check the order / filter
+     * keys the hooks could still satisfy ({@link assertOrderKeys}), and make a sorted
+     * list stable by ending the order with the primary key. Without it, rows that tie
+     * on the sort key can repeat or go missing between pages. A list with no order is
+     * left as it is.
+     */
+    public finalize(builder: SelectQueryBuilder<T>): void {
+        this.assertOrderKeys(builder);
+        const orderBys = builder.expressionMap.orderBys;
+        const keys = Object.keys(orderBys);
+        // Only when every key is a plain `alias.column`: TypeORM cannot combine a
+        // computed alias a hook selected with a column in a paged query with joins.
+        if (keys.length === 0 || !keys.every((key) => /^\w+(\.\w+)+$/.test(key))) {
+            return;
+        }
+        for (const primary of this.repository.metadata.primaryColumns) {
+            const key = `${builder.alias}.${primary.propertyPath}`;
+            if (!(key in orderBys)) {
+                builder.addOrderBy(key, 'ASC');
+            }
+        }
     }
 
     /**

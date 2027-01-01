@@ -50,28 +50,17 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         const pkDb = meta.primaryColumns[0].databaseName;
 
         // ---- Phase 1: inner query of { pk, ...aggregate subqueries } ----
-        const inner = this.repository.createQueryBuilder(meta.targetName);
-        const helper = new QueryBuilderHelper(this.repository, inner);
+        // The same filter step every other read uses (soft-delete flags, joins a
+        // filter needs, where). Relations are joined here only when a row filter
+        // refers to them, which keeps phase 1 light.
+        const find = new FindQueryBuilder(this.repository);
+        const inner = find.getBuilder();
+        const helper = find.getHelper();
         const quote = helper.getIdentifierQuote();
         const q = (id: string) => `${quote}${id}${quote}`;
 
-        // Soft-delete handling mirrors FindQueryBuilder.
-        if (options.withDeleted) {
-            inner.withDeleted();
-        }
-        if (options.onlyDeleted && meta.deleteDateColumn) {
-            inner.withDeleted();
-            inner.andWhere(`${inner.alias}.${meta.deleteDateColumn.propertyName} IS NOT NULL`);
-        }
-
-        // Only join relations when a row filter actually needs them (keeps phase 1 light).
         const joined = !!options.relations && this.needsRowJoins(options);
-        if (joined) {
-            new JoinQueryBuilder(helper).build(options.relations as RelationOptions);
-        }
-        if (options.where) {
-            new WhereQueryBuilder(helper).build(options.where);
-        }
+        find.filter(options, joined);
 
         // Apply the same row-scoping the non-aggregate path applies via
         // `beforeFindMany` (tenant / visibility guards). Runs on the Phase-1 root
@@ -80,6 +69,8 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         if (scopeInner) {
             await scopeInner(inner);
         }
+        // A filter on a relation that nothing joined is a mistake in the request.
+        find.assertOrderKeys(inner);
 
         // SELECT pk
         inner.select(`${q(inner.alias)}.${q(pkDb)}`, 'pk');
@@ -185,6 +176,10 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         }
         for (const o of orderPlan) {
             pageQb.addOrderBy(`t.${q(o.alias)}`, o.dir);
+        }
+        // A sorted list ends with the primary key, so ties keep one order across pages.
+        if (orderPlan.length) {
+            pageQb.addOrderBy(`t.${q('pk')}`, 'ASC');
         }
         if (options.take !== undefined) {
             pageQb.limit(Number(options.take));
