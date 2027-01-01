@@ -4,6 +4,25 @@ All notable changes to `@ackplus/nest-crud` and `@ackplus/nest-crud-request` are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **NestJS 10 apps can install the package without a peer-dependency conflict.** The
+  declared range for `@nestjs/swagger` was `^10 || ^11 || ^12`, but there is no Swagger
+  10: NestJS 10 uses Swagger 7 or 8. The range is now `^7.1 || ^8 || ^11 || ^12`. The
+  code already worked there; the full suite passes on NestJS 10 with Swagger 7 and the
+  smoke test with Swagger 8.
+
+### Tests
+
+- A CI job runs the full suite on the oldest supported stack (Node 20, NestJS 10,
+  Swagger 7, TypeORM 0.3.21, class-validator 0.14.1) on SQLite, PostgreSQL and MySQL.
+- `operators-matrix.spec`: the result of every filter operator is pinned on all three
+  databases, and a new operator without an entry fails the test.
+- `clients/fixtures/query-cases.json`: one set of cases that both the JavaScript and
+  the Dart query builder must produce, read by both test suites.
+
 ## [2.6.1] — 2027-01-01
 
 ### Fixed

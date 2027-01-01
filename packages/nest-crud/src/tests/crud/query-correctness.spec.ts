@@ -33,8 +33,8 @@ class Item extends BaseEntity {
 }
 
 /**
- * Runs on sql.js always, and on real databases when a URL is given (the schema of
- * that database is dropped and recreated — point it at one you can reset):
+ * Runs on sql.js always, and on real databases when a URL is given (it creates and
+ * empties its own `qc_*` tables there):
  *   TEST_MYSQL_URL=mysql://root:pw@localhost:3306/db   (needs the `mysql2` driver)
  *   TEST_PG_URL=postgres://postgres:pw@localhost:5432/db
  */
@@ -53,7 +53,11 @@ describe.each(targets)('query correctness (%s)', (_name, connection) => {
     const status = (p: Promise<any>) => p.then(() => 200, (e) => e.status ?? 500);
 
     beforeAll(async () => {
-        ds = await new DataSource({ ...connection, entities: [Owner, Part, Item], synchronize: true, dropSchema: true } as any).initialize();
+        ds = await new DataSource({ ...connection, entities: [Owner, Part, Item], synchronize: true } as any).initialize();
+        // Only this file's tables: other database specs run at the same time.
+        for (const entity of [Part, Item, Owner]) {
+            await ds.getRepository(entity).createQueryBuilder().delete().execute();
+        }
         ann = await ds.getRepository(Owner).save({ fullName: 'Ann' });
         const items: Item[] = await ds.getRepository(Item).save([
             { code: '007', qty: 1, note: 'a', ownerId: ann.id, secret: 's1' },
