@@ -173,3 +173,35 @@ describe.each(targets)('query correctness (%s)', (_name, connection) => {
         });
     });
 });
+
+// A sorted list ends with the primary key, so rows that tie keep one order across pages.
+describe('stable order for sorted lists', () => {
+    @Entity('so_row')
+    class Row extends BaseEntity { @Column() grp: string; }
+
+    let ds: DataSource;
+    let svc: CrudService<Row>;
+    beforeAll(async () => {
+        ds = await new DataSource({ type: 'sqljs', entities: [Row], synchronize: true } as any).initialize();
+        await ds.getRepository(Row).save(Array.from({ length: 12 }, () => ({ grp: 'same' })) as any);
+        svc = new CrudService(ds.getRepository(Row));
+    });
+    afterAll(() => ds.destroy());
+
+    it('pages of rows that all tie on the sort key cover every row once', async () => {
+        const seen: string[] = [];
+        for (let skip = 0; skip < 12; skip += 5) {
+            const page = await svc.findMany({ order: '{"grp":"ASC"}', take: '5', skip: String(skip) } as any);
+            seen.push(...page.items.map((r) => r.id));
+        }
+        expect(new Set(seen).size).toBe(12);
+        expect(seen).toEqual([...seen].sort());
+    });
+
+    it('a list with no order is left as it is', async () => {
+        const qb = (svc as any).createFindQueryBuilder();
+        const builder = qb.build({});
+        qb.finalize(builder);
+        expect(builder.expressionMap.orderBys).toEqual({});
+    });
+});

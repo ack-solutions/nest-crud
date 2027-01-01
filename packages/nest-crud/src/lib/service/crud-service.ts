@@ -577,7 +577,7 @@ export class CrudService<T extends BaseEntity> {
 
         let builder = queryBuilder.build(parsedOptions);
         builder = await this.beforeFindMany(builder, query);
-        queryBuilder.assertOrderKeys(builder);
+        queryBuilder.finalize(builder);
         const [items, total] = await builder.getManyAndCount();
 
         return {
@@ -613,7 +613,7 @@ export class CrudService<T extends BaseEntity> {
 
         let builder = queryBuilder.build(parsedOptions);
         builder = await this.beforeFindMany(builder, query);
-        queryBuilder.assertOrderKeys(builder);
+        queryBuilder.finalize(builder);
         return builder.getMany();
     }
 

@@ -17,6 +17,14 @@ See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for
   / decimal columns keep every digit. The same rules apply to relation columns,
   `having`, and per-aggregate filters. See [Value types](./docs/querying.md#value-types).
 
+- **One filter step for every read.** Lists, find-one, counts and aggregate lists now
+  build "which rows match" (soft-delete flags, joins a filter needs, `where`) in the
+  same code. Visible effect: an aggregate list that filters on a relation missing from
+  `relations` answers `400` naming the relation (it was a `500`).
+- **A sorted list is stable across pages.** When a request (or a hook) sorts a list,
+  the order now ends with the primary key, so rows that tie on the sort key can no
+  longer repeat or go missing between pages. Lists with no `order`, and lists sorted
+  by a computed column a hook selects, are unchanged.
 - **One field resolver.** Every part of the package that needs to know what a field
   path means (filter, order, select, join, aggregate, counts) now asks the same
   function, instead of walking the entity metadata separately. No request changes its

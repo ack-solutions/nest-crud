@@ -161,7 +161,12 @@ or a silent mismatch.
 
 ### 3.3 One filter pipeline
 
-List, find-one, counts and the first phase of aggregates each set up "root query +
+**Implemented** (after 2.6.2): `FindQueryBuilder.filter()` is that step, used by the
+list builder itself and by the aggregate builder's first phase; `finalize()` adds the
+order tie-breaker. Counts SQL is still assembled in `CrudService` on top of the shared
+filter; moving it is left for when counts next changes.
+
+Originally planned: list, find-one, counts and the first phase of aggregates each set up "root query +
 soft delete + joins needed for filtering + where" separately. That set-up becomes one
 step inside `FindQueryBuilder` (`build` is split into a filter part and a projection
 part). The aggregate builder and counts call the filter part. Counts SQL moves out of
@@ -362,6 +367,7 @@ Not planned: a raw-SQL custom filter, a query-strategy setting, per-feature plug
 |---|---|---|---|
 | 0 | Server answers 400 for an empty condition `{ "field": {} }`; client throws on `where(field, undefined)` | Server unchanged; the JS client adds no condition for `undefined` | `where('status', filter.status)` with an unset filter is how optional filters are written, and it works today because the server ignores the empty condition. A 400 would break those screens. A client filter is not a security boundary; the scope (3.4) is. |
 | 0 | B3: validate bulk items on every controller | Fixed only where a DTO is configured | Without a DTO the items would have to be typed as the entity. An app that runs a strict global pipe (`whitelist` + `forbidNonWhitelisted`) over an entity with no validators would then have every bulk request refused. Needs the Phase 2 handling of entity bodies. |
+| 2 | Always end the order with the primary key | Only when the list has an order made of plain columns | With no order, many apps rely on the database's natural order (insertion order in practice); appending a UUID key would shuffle their lists. With an order by a computed column that a hook selects, TypeORM cannot build a paged query that mixes it with a column (found by an existing test). |
 | 2 | uuid treated as text | `uuid` is its own value type | PostgreSQL raises an error for any non-UUID text compared with a `uuid` column, so that case is a `400` there; on databases that store it as text the value is passed through, because such a column may hold other ids. The text `"null"` also has to mean "empty" for a uuid column, or `ownerId=null` in a query string would reach PostgreSQL as text. |
 | 2 | Numeric strings become numbers | A numeric string that a JavaScript number cannot hold exactly stays text | `bigint` and long decimals would be rounded; the database reads the text exactly. Verified with `9007199254740993` on all three databases. |
 | 2 | Conversion for every operator | Not for `$like`-style patterns or custom operators | A pattern is text whatever the column is; a custom operator defines its own value shape. |
