@@ -32,10 +32,10 @@ export class RequestQueryParser {
         }
 
         if (parsedQuery.offset !== undefined) {
-            options.skip = this.parseInteger(parsedQuery.offset);
+            options.skip = Math.max(0, this.parseInteger(parsedQuery.offset));
             delete parsedQuery.offset;
         } else if (parsedQuery.skip !== undefined) {
-            options.skip = this.parseInteger(parsedQuery.skip);
+            options.skip = Math.max(0, this.parseInteger(parsedQuery.skip));
             delete parsedQuery.skip;
         }
 
@@ -123,15 +123,11 @@ export class RequestQueryParser {
             if (obj === 'true' || obj === 'TRUE') return true;
             if (obj === 'false' || obj === 'FALSE') return false;
 
-            // Handle numeric strings
-            if (/^\d+$/.test(obj)) {
-                const num = parseInt(obj, 10);
-                return isNaN(num) ? obj : num;
-            }
-
-            if (/^\d*\.\d+$/.test(obj)) {
-                const num = parseFloat(obj);
-                return isNaN(num) ? obj : num;
+            // Numeric strings become numbers only when nothing is lost: '007', a phone
+            // number with a leading zero or a 20-digit code stay strings.
+            if (/^\d+$/.test(obj) || /^\d*\.\d+$/.test(obj)) {
+                const num = Number(obj);
+                return String(num) === obj ? num : obj;
             }
         }
 

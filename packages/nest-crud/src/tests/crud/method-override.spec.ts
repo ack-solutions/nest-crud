@@ -95,7 +95,8 @@ describe('Method override over HTTP (POST-as-GET, identical to a direct GET)', (
         );
         app = moduleRef.createNestApplication();
         app.useGlobalPipes(new ValidationPipe());
-        await app.init();
+        // 127.0.0.1 only: see createCrudTestApp.
+        await app.listen(0, '127.0.0.1');
 
         const ds = app.get(DataSource);
         await seedTestData(ds, ds.getRepository(User));

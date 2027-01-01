@@ -48,6 +48,18 @@ that proxies/CDNs enforce (~8 KB → `414 Request-URI Too Large`). Keep reads as
 the common case, and send the rare large query in a POST body handled as a GET — see
 [Large queries](./large-queries.md).
 
+## Which databases are tested?
+
+The test suite runs on **PostgreSQL 16**, **MySQL 8.4** and **SQLite** (sql.js). Other
+TypeORM databases may work but are not tested. Two things differ between them and are
+the database's own behaviour:
+
+- `$like`, `$startsWith`, `$endsWith` are case-sensitive on PostgreSQL and
+  case-insensitive on MySQL / SQLite (default collations). Use `$iLike`,
+  `$iStartsWith`, `$iEndsWith` for the same result everywhere.
+- `counts` grouped by a boolean column returns `true` / `false` on PostgreSQL and
+  `1` / `0` on MySQL / SQLite.
+
 ## Postgres array operators error on SQLite/MySQL
 
 `$contArr` and `$intersectsArr` are PostgreSQL-only and return 400 elsewhere.
@@ -76,7 +88,7 @@ usually means a version skew. See [Packages & links](./packages.md).
 
 ## Peer dependency warnings on install
 
-The package peer-depends on NestJS 10/11, TypeORM 0.3, `class-validator`,
+The package peer-depends on NestJS 10/11/12, TypeORM 0.3 or 1.x, `class-validator`,
 `class-transformer`, and `@nestjs/swagger`. Install versions that match your app.
 
 ## Soft-delete routes don't exist

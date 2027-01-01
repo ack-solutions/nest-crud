@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { IsOptional, IsString } from 'class-validator';
 import { SwaggerModule, DocumentBuilder, OpenAPIObject } from '@nestjs/swagger';
 
 import { createCrudTestApp } from '../helper/testing-module';
@@ -107,5 +108,24 @@ describe('Swagger contract', () => {
         expect(props).not.toContain('id');
         expect(props).not.toContain('createdAt');
         expect(props).not.toContain('deletedAt');
+    });
+});
+
+describe('Swagger document with create / update DTOs', () => {
+    it('is generated, and a bulk update item is the update DTO plus a required id', async () => {
+        class CreateUserDto { @IsString() name: string; }
+        class UpdateUserDto { @IsOptional() @IsString() name?: string; }
+        const app = await createCrudTestApp({ entity: User, path: 'users', dto: { create: CreateUserDto, update: UpdateUserDto } });
+        let doc: OpenAPIObject;
+        try {
+            doc = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('test').build());
+        } finally {
+            await app.close(); // also when the document fails, or the open server keeps Jest alive
+        }
+
+        const item = doc.components!.schemas!['UpdateManyUserItemDto'] as any;
+        expect(item.properties.id.type).toBe('string');
+        expect(item.required).toContain('id');
+        expect(doc.paths['/users/bulk'].put).toBeDefined();
     });
 });

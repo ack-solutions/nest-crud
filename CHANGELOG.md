@@ -23,8 +23,59 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `deleteFromTrash` answered `<Entity> with criteria {…} not found`, which included
   conditions a scope hook had added. They now answer `Record not found`.
 
+- **Columns whose database name differs from the property name can be filtered.**
+  With `@Column({ name: 'item_code' }) code` (or a snake_case naming strategy),
+  `where={"code":…}` failed with a database error, as did `counts` grouped by such a
+  column, an aggregate over one, and ordering an aggregate list by one. All of them
+  now use the database column name.
+- **Numeric strings in a filter keep their text.** `"007"`, a phone number with a
+  leading zero or a 20-digit code was turned into a number, so it never matched (and
+  `$startsWith: "01"` searched for `1%`). A numeric string becomes a number only when
+  nothing is lost (`"12"` → 12).
+- **A text column is compared as text.** A value such as `7` reaches the server as a
+  number, and MySQL compares a text column with a number numerically, so
+  `where={"code":"7"}` also returned `007` and `7abc`. A number aimed at a text column
+  (`varchar`, `text`, `uuid`, …) is now sent as text. Found by running the tests on a
+  real MySQL.
+- **`null` in a filter matches.** `{ note: null }` and `{ note: { $eq: null } }` produced
+  `= NULL`, which matches nothing; they now mean `IS NULL`, and `$ne: null` means
+  `IS NOT NULL`. An array as the value means `IN` (`$ne` → `NOT IN`).
+- `{ $isNull: false }` now means `IS NOT NULL` (it meant `IS NULL`); the same for
+  `$isNotNull`, `$isTrue`, `$isFalse`.
+- **`counts` does not count a row twice** when the filter joins a to-many relation,
+  quotes identifiers for the connected database (it used `"`, so on MySQL every
+  `counts` request failed with a syntax error),
+  and **refuses a hidden column as `groupByKey`** (the groups listed its values).
+- More request mistakes answer `400` instead of `500`: filtering by a relation column
+  whose relation isn't in `relations`, an unknown `select` field, a `select` that isn't
+  an array, an `order` that isn't an object, a direction other than `ASC` / `DESC`. A
+  negative `skip` is treated as 0.
+- `findOne` uses `createFindQueryBuilder()` like the list routes, so an overridden
+  builder applies to it too.
+- Client (`@ackplus/nest-crud-request`): `where('field', null)`, `where('field', new Date())`
+  and `where('field', [])` threw a `TypeError`; they now send `$eq`.
+
+### Tests
+
+- The query tests run on real **MySQL 8.4** and **PostgreSQL 16** as well as SQLite
+  (`TEST_MYSQL_URL` / `TEST_PG_URL`), and CI now starts both databases, so the
+  database-specific tests are no longer skipped there.
+- Fixed random test failures on macOS (a `404`, a wrong status code or
+  `Parse Error: Expected HTTP/` on an arbitrary request): supertest started the app on
+  every interface on a random port, and another local program listening on that port
+  number on `127.0.0.1` answered instead. Test apps now listen on `127.0.0.1`.
+  Test timeouts are 20 s (unit) and 30 s (end-to-end) so a busy machine doesn't fail them.
+- `pnpm -C packages/nest-crud smoke`: boots a real app from the built package in plain
+  Node, builds its Swagger document and calls every kind of route. It caught a Swagger
+  failure in this release's bulk-update change before it shipped.
+
 ### Added
 
+- **NestJS 12, TypeORM 1.x and class-validator 0.15 are supported** (peer ranges
+  widened; NestJS 10 / 11 and TypeORM 0.3 keep working). Checked on every change by a
+  CI job that installs the newest versions and runs a smoke test of the built package
+  on SQLite, PostgreSQL and MySQL; the full test suite also passes on TypeORM 1.1.
+  NestJS 12 needs Node 20.19+.
 - `messages.notFound` — set the text of every 404 (per app, like the other messages).
 
 ## [2.5.2] — 2026-10-20

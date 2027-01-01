@@ -13,6 +13,39 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    # Real databases, so the database-specific tests run on every change (without
+    # them those tests are skipped and only sql.js is exercised).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nest_crud_example
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nest_crud_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot" --health-interval 5s
+          --health-timeout 5s --health-retries 30
+
+    env:
+      TEST_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/nest_crud_example
+      TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/nest_crud_test
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: nest_crud_example
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,6 +74,80 @@ jobs:
 
       - name: E2E tests (example app)
         run: pnpm -C apps/example-app test:e2e
+
+      - name: Smoke test of the built package (plain Node)
+        run: pnpm -C packages/nest-crud smoke
+
+  latest-stack:
+    name: Latest NestJS / TypeORM / class-validator
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nest_crud_example
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nest_crud_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot" --health-interval 5s
+          --health-timeout 5s --health-retries 30
+
+    env:
+      TEST_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/nest_crud_example
+      TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/nest_crud_test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.21.0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The newest majors the package declares support for. Not in the lockfile on
+      # purpose: this job is what tells us when a new release breaks something.
+      - name: Install the latest NestJS 12, TypeORM 1 and class-validator 0.15
+        run: >-
+          pnpm -C packages/nest-crud add -D
+          @nestjs/common@^12 @nestjs/core@^12 @nestjs/platform-express@^12
+          @nestjs/swagger@^12 @nestjs/typeorm@^12 @nestjs/testing@^12
+          typeorm@^1 class-validator@^0.15
+
+      - name: Build
+        run: pnpm -C packages/nest-crud build
+
+      - name: Smoke test (SQLite)
+        run: pnpm -C packages/nest-crud smoke
+
+      - name: Smoke test (PostgreSQL)
+        run: SMOKE_DB=postgres pnpm -C packages/nest-crud smoke
+
+      - name: Smoke test (MySQL)
+        run: SMOKE_DB=mysql pnpm -C packages/nest-crud smoke
 
   dart:
     name: Dart query builder

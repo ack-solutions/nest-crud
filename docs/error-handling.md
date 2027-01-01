@@ -22,6 +22,10 @@ For validation errors, `message` is an array of strings.
 
 - Malformed JSON in `where` / `relations` / `order` / `select` / `aggregates` / `having`.
 - An **unknown filter field** in `where` (only real columns and relation paths are allowed).
+- A `select` that isn't an array, or names an unknown field; an `order` that isn't an
+  object, or a direction other than `ASC` / `DESC`.
+- Filtering by a relation column whose relation isn't loaded (`where={"owner.name":…}`
+  without `relations=["owner"]`).
 - An **unknown relation** in `relations` (top level or nested).
 - Ordering by a relation column whose relation isn't loaded (`order={"profile.bio":…}`
   without `relations=["profile"]`) — the message names the relation to add.

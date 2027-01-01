@@ -99,7 +99,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
             }
             if (helper.visibleColumns.includes(key) && !key.includes('.')) {
                 const derivedAlias = `ord_${key}`;
-                inner.addSelect(helper.getFieldWithAlias(key), derivedAlias);
+                inner.addSelect(helper.getColumnSql(key), derivedAlias);
                 orderPlan.push({ alias: derivedAlias, dir: order[key] });
                 continue;
             }
@@ -279,7 +279,11 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
             if (!col) {
                 return { expr: '', allowed: false };
             }
-            return { expr: `${quote}${compiled.alias}${quote}.${quote}${col.databaseName}${quote}`, allowed: true };
+            return {
+                expr: `${quote}${compiled.alias}${quote}.${quote}${col.databaseName}${quote}`,
+                allowed: true,
+                text: QueryBuilderHelper.isTextColumn(col),
+            };
         };
 
         const wb = new WhereQueryBuilder(helper);

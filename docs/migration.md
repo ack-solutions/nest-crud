@@ -106,6 +106,36 @@ Entities whose primary key the client supplies (a non-generated `@PrimaryColumn`
 keep it; for those, `create` still behaves as before. Details:
 [What the write hooks receive](./lifecycle-hooks#what-the-write-hooks-receive).
 
+## Upgrading to 2.6 (query fixes)
+
+No code changes are needed. These results change, all towards what the request says:
+
+| Request | Before | 2.6 |
+|---|---|---|
+| `{ "note": null }`, `{ "note": { "$eq": null } }` | no rows (`= NULL`) | rows where `note` is null |
+| `{ "note": { "$ne": null } }` | no rows | rows where `note` is not null |
+| `{ "note": { "$isNull": false } }` (also `$isNotNull`, `$isTrue`, `$isFalse` with `false`) | same as `true` | the opposite |
+| `{ "status": ["a", "b"] }` | database error | `IN ('a','b')` |
+| `{ "code": "007" }` on a text column | compared with the number 7 | compared with the text `007` |
+| `{ "code": "7" }` on a text column, MySQL | also matched `007`, `7abc` | matches `7` only |
+| `counts` with a to-many relation in `filter.relations` | a row counted once per related row | each row counted once |
+| `counts?groupByKey=<hidden column>` | listed the hidden values | `400` |
+| `where` on `relation.column` without that relation in `relations` | `500` | `400` naming the relation |
+| unknown `select` field; `select` / `order` of the wrong shape; bad direction | `500` | `400` |
+| `DELETE /:id`, restore, trash on a missing row | `404` with the entity name and criteria | `404` `Record not found` |
+| `PUT /bulk` item without `id`, when an update DTO is set | skipped | `400` |
+
+Check these if they apply to you:
+
+1. **Client code that reads the 404 text** of delete / restore / trash: it is now
+   `Record not found` (set `messages.notFound` for your own text). `findOne` / `update`
+   still answer `<Entity> not found`.
+2. **A filter that relied on `$isNull: false` meaning "is null"**: send `$isNull: true`.
+3. **A dashboard that groups `counts` by a hidden column**: unhide it, or use a custom
+   endpoint.
+
+`PUT /bulk` still skips an id that matches no row and returns only the rows it updated.
+
 ## Already supported — no change needed
 
 - **Custom / extra routes.** Add standard NestJS route methods (`@Get`, `@Post`, …)

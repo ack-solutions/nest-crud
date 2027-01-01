@@ -4,6 +4,9 @@ import { normalizeColumnName } from '../utils';
 import { AggregateSpec } from '../types';
 import { getHiddenFields } from '../decorator/crud-hidden.decorator';
 
+/** TypeORM's column metadata, without a deep import into its internals. */
+type ColumnMetadata = EntityMetadata['columns'][number];
+
 /**
  * Shared helper class for query builders to handle common entity metadata,
  * alias resolution, and database operations.
@@ -109,6 +112,58 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
                 // For nested relations, use underscore alias: profile_addresses.city
                 return normalizeColumnName(`${colAlias}.${columnName}`, quote);
         }
+    }
+
+    /**
+     * The quoted SQL column for a field path, for raw SQL fragments (`WHERE`, raw
+     * selects): uses the column's **database** name, which differs from the property
+     * name under `@Column({ name })` or a naming strategy. `owner.fullName` resolves
+     * through the relation to `"owner"."full_name"`.
+     */
+    public getColumnSql(field: string): string {
+        const found = this.findColumn(field);
+        if (!found) {
+            return this.getFieldWithAlias(field);
+        }
+        const quote = this.getIdentifierQuote();
+        return `${quote}${found.alias}${quote}.${quote}${found.column.databaseName}${quote}`;
+    }
+
+    /**
+     * The column a field path names and the query alias it lives under: a root
+     * column (or embedded path), or a column reached through relations
+     * (`owner.fullName` → alias `owner`).
+     */
+    public findColumn(field: string): { alias: string; column: ColumnMetadata } | undefined {
+        const root = this.repository.metadata.columns.find(
+            (c) => (c.embeddedMetadata ? c.propertyPath : c.propertyName) === field,
+        );
+        if (root) {
+            return { alias: this.rootAlias, column: root };
+        }
+        const parts = field.split('.');
+        if (parts.length < 2) {
+            return undefined;
+        }
+        let metadata: EntityMetadata | undefined = this.repository.metadata;
+        for (let i = 0; metadata && i < parts.length - 1; i++) {
+            metadata = metadata.relations.find((rel) => rel.propertyName === parts[i])?.inverseEntityMetadata;
+        }
+        const last = parts[parts.length - 1];
+        const column = metadata?.columns.find((c) => c.propertyName === last || c.propertyPath === last);
+        return column ? { alias: parts.slice(0, -1).join('_'), column } : undefined;
+    }
+
+    /** Whether a column stores text (so a filter value must be compared as text). */
+    public static isTextColumn(column: ColumnMetadata | undefined): boolean {
+        if (!column) {
+            return false;
+        }
+        if (column.type === String) {
+            return true;
+        }
+        const type = String(column.type).toLowerCase();
+        return ['char', 'text', 'string', 'uuid', 'citext'].some((t) => type.includes(t));
     }
 
     /**
@@ -316,7 +371,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
             throw new BadRequestException(`Unknown relation '${relationPath}' for aggregate`);
         }
         if (relation.isManyToMany) {
-            throw new BadRequestException(`Aggregates over many-to-many relations are not supported ('${relationPath}')`);
+            throw new BadRequestException(`Aggregates and $exists over many-to-many relations are not supported ('${relationPath}')`);
         }
 
         // The FK lives on the child for one-to-many / inverse one-to-one; otherwise
@@ -369,8 +424,12 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         }
 
         const parts = spec.field.split('.');
-        const column = parts[parts.length - 1];
         const relationPath = parts.slice(0, -1).join('.');
+        const columnProperty = parts[parts.length - 1];
+        const column = this.repository.metadata.relations
+            .find((rel) => rel.propertyName === relationPath)?.inverseEntityMetadata
+            .columns.find((c) => c.propertyName === columnProperty || c.propertyPath === columnProperty)
+            ?.databaseName ?? columnProperty;
         const fn = String(spec.fn).toLowerCase();
 
         const { table, alias, condition } = this.correlation(relationPath);
@@ -391,7 +450,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         // The subquery ends in its correlation WHERE; an optional per-aggregate
         // filter is appended (as ` AND (...)`) by the AggregateQueryBuilder.
         const sql = `SELECT ${expr} FROM ${quote}${table}${quote} ${quote}${alias}${quote} WHERE ${condition}`;
-        return { as: spec.as, sql, numeric: this.isNumericAggregate(fn, relationPath, column), alias, relationPath };
+        return { as: spec.as, sql, numeric: this.isNumericAggregate(fn, relationPath, columnProperty), alias, relationPath };
     }
 
     /** Whether an aggregate's raw result should be coerced to a JS number. */

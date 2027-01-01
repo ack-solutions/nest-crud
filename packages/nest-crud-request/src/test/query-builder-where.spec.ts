@@ -170,4 +170,15 @@ describe('QueryBuilder - Where Conditions', () => {
             country: { $in: ['USA', 'Canada'] },
         });
     });
+
+    it('where(field, value) accepts null, a Date and an array', () => {
+        const at = new Date('2026-01-02T03:04:05.000Z');
+        queryBuilder.where('deletedAt', null).where('createdAt', at).where('status', ['a', 'b']).where('tags', []);
+        expect(JSON.parse(queryBuilder.toObject().where as string)).toEqual({
+            deletedAt: { $eq: null },
+            createdAt: { $eq: at.toISOString() },
+            status: { $eq: ['a', 'b'] },
+            tags: { $eq: [] },
+        });
+    });
 });

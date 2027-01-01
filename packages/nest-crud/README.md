@@ -70,15 +70,15 @@ Declared peer ranges:
 
 | Peer | Range |
 | --- | --- |
-| `@nestjs/common` | `^10 \|\| ^11` |
-| `@nestjs/core` | `^10 \|\| ^11` |
-| `@nestjs/platform-express` | `^10 \|\| ^11` |
-| `@nestjs/swagger` | `^10 \|\| ^11` |
-| `@nestjs/typeorm` | `^10 \|\| ^11` |
-| `typeorm` | `^0.3.21` |
-| `class-validator` | `^0.14.1` |
+| `@nestjs/common` | `^10 \|\| ^11 \|\| ^12` |
+| `@nestjs/core` | `^10 \|\| ^11 \|\| ^12` |
+| `@nestjs/platform-express` | `^10 \|\| ^11 \|\| ^12` |
+| `@nestjs/swagger` | `^10 \|\| ^11 \|\| ^12` |
+| `@nestjs/typeorm` | `^10 \|\| ^11 \|\| ^12` |
+| `typeorm` | `^0.3.21 \|\| ^1.0.0` |
+| `class-validator` | `^0.14.1 \|\| ^0.15.0` |
 | `class-transformer` | `^0.5.1` |
-| `reflect-metadata` | `^0.1.13` |
+| `reflect-metadata` | `^0.1.13 \|\| ^0.2.0` |
 
 Want a type-safe client for these routes?
 
