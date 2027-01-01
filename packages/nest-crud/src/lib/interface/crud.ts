@@ -83,6 +83,28 @@ export type ListResponse<T> = PaginationResponse<T>;
 
 export type FindAllResponse<T> = T[];
 
+/**
+ * What `CrudService.scope()` may return besides a filter.
+ *
+ * - `CrudScope.all`: no restriction. It has to be returned on purpose: returning
+ *   nothing, or a filter with a missing value, denies access.
+ * - `CrudScope.none`: no row is visible or writable.
+ */
+export const CrudScope = {
+    all: Symbol.for('@ackplus/nest-crud:scope.all'),
+    none: Symbol.for('@ackplus/nest-crud:scope.none'),
+} as const;
+
+/** A filter in the package's own filter language, or one of the {@link CrudScope} values. */
+export type CrudScopeResult = Record<string, any> | typeof CrudScope.all | typeof CrudScope.none;
+
+export interface CrudScopeContext {
+    /** The operation being performed (a `CrudActionsEnum` value). */
+    action: CrudActionsEnum;
+    /** The HTTP request; `undefined` when the service was not called from a route. */
+    request?: any;
+}
+
 export enum CrudValidationGroupsEnum {
     CREATE = 'create',
     UPDATE = 'update',

@@ -8,6 +8,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for the results that change.
 
+### Added
+
+- **`scope()`: one rule for who may see and change which rows**, applied to every read
+  and write (lists, find-one, counts, aggregate lists, create, update, delete, restore,
+  trash, bulk, reorder). Return a filter built from the request; `CrudScope.all` lifts
+  the restriction on purpose, `CrudScope.none` hides everything, and a missing or
+  incomplete rule (`undefined`, `{}`, a filter with an `undefined` value) is a `403`,
+  never "everything". It is applied after the client's filter and after the read hooks,
+  so neither can widen it. A service without `scope()` behaves as before.
+  See [Scope](./docs/scope.md).
+- `CrudContext` and `CrudContextInterceptor`: the HTTP request of the route in
+  progress, available to `scope()` and the hooks without being passed through every
+  method. Every `@Crud()` controller sets it.
+
 ### Changed
 
 - **Filter values are converted by the column's type**, not by how they look. Text

@@ -1,7 +1,8 @@
-import { Controller } from '@nestjs/common';
+import { Controller, UseInterceptors } from '@nestjs/common';
 
 import { CrudRoutesFactory } from '../crud/crud-routes.factory';
 import { CrudOptions } from '../interface/crud';
+import { CrudContextInterceptor } from '../helper/crud-context';
 import { addHiddenField } from './crud-hidden.decorator';
 
 
@@ -17,5 +18,7 @@ export const Crud = (options: CrudOptions) => (target: any): void => {
     }
 
     Controller(options.path || name)(target);
+    // The request of the route in progress, for CrudService.scope() and the hooks.
+    UseInterceptors(CrudContextInterceptor)(target);
     CrudRoutesFactory.create(target, options);
 };

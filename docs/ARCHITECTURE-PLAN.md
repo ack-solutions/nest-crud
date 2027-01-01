@@ -177,6 +177,9 @@ Also here: order gets the primary key appended as a tie-breaker (B8).
 
 ### 3.4 Scope
 
+**Implemented** (after 2.6.2). [docs/scope.md](./scope.md) is the current behaviour;
+the text below is the original proposal.
+
 ```ts
 class OrderService extends CrudService<Order> {
   protected scope(ctx: { action: CrudActionsEnum; request?: Request }) {
@@ -367,6 +370,10 @@ Not planned: a raw-SQL custom filter, a query-strategy setting, per-feature plug
 |---|---|---|---|
 | 0 | Server answers 400 for an empty condition `{ "field": {} }`; client throws on `where(field, undefined)` | Server unchanged; the JS client adds no condition for `undefined` | `where('status', filter.status)` with an unset filter is how optional filters are written, and it works today because the server ignores the empty condition. A 400 would break those screens. A client filter is not a security boundary; the scope (3.4) is. |
 | 0 | B3: validate bulk items on every controller | Fixed only where a DTO is configured | Without a DTO the items would have to be typed as the entity. An app that runs a strict global pipe (`whitelist` + `forbidNonWhitelisted`) over an entity with no validators would then have every bulk request refused. Needs the Phase 2 handling of entity bodies. |
+| 2 | Scope: generated handlers pass the request to the service as an argument | The request travels in an `AsyncLocalStorage` context (`CrudContext`), set by an interceptor on every `@Crud()` controller | No service method signature changes; it reaches hooks, nested service calls and custom routes on the same controller; concurrent requests are isolated (tested). A service called outside a route has no request, which the rule must handle explicitly. |
+| 2 | Scope: `undefined` means "no restriction" | Only `CrudScope.all` lifts the restriction; `undefined`, `{}`, or any `undefined` inside the filter is a `403` | `{ orgId: user.orgId }` for a user without an organisation becomes `{ orgId: undefined }`. Treating that as "no filter" would expose every row; failing closed makes the mistake visible instead. |
+| 2 | Scope on writes: add the scope to the write's WHERE | The rows are selected through the scoped query, then written by id | `beforeMutate` criteria are column-only TypeORM objects; selecting first lets a scope use a to-one relation, and needs no change at the call sites (`resolveMutateWhere`). Cost: one extra query per write, only when a scope is defined. |
+| 2 | Scope covers relation-level security | Root rows only; to-one relation columns usable in the rule; to-many refused with an error | Related rows belong to another entity whose own rule this service does not know. To-many conditions need the relation-filter work of Phase 4; an allow-list of loadable relations belongs to Phase 3. |
 | 2 | Always end the order with the primary key | Only when the list has an order made of plain columns | With no order, many apps rely on the database's natural order (insertion order in practice); appending a UUID key would shuffle their lists. With an order by a computed column that a hook selects, TypeORM cannot build a paged query that mixes it with a column (found by an existing test). |
 | 2 | uuid treated as text | `uuid` is its own value type | PostgreSQL raises an error for any non-UUID text compared with a `uuid` column, so that case is a `400` there; on databases that store it as text the value is passed through, because such a column may hold other ids. The text `"null"` also has to mean "empty" for a uuid column, or `ownerId=null` in a query string would reach PostgreSQL as text. |
 | 2 | Numeric strings become numbers | A numeric string that a JavaScript number cannot hold exactly stays text | `bigint` and long decimals would be rounded; the database reads the text exactly. Verified with `9007199254740993` on all three databases. |

@@ -124,6 +124,20 @@ requests that send sensible values nothing changes. These do:
 If a screen sends the text `"null"` to mean "empty" for a **text** column, send a real
 `null` (JSON) or `{ "$isNull": true }` instead.
 
+### Replacing tenant hooks with `scope()` (optional)
+
+If a base service scopes by tenant in `beforeFindMany`, `beforeFindOne`, `beforeCounts`,
+`beforeMutate` and `beforeSave`, all five can become one method:
+
+```ts
+protected scope({ request }: CrudScopeContext) {
+  const tenantId = request?.user?.tenantId;
+  return tenantId ? { tenantId } : CrudScope.none;
+}
+```
+
+The old hooks keep working; nothing has to change. See [Scope](./scope.md).
+
 ## Upgrading to 2.6 (query fixes)
 
 No code changes are needed. These results change, all towards what the request says:

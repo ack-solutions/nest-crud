@@ -63,7 +63,8 @@ constraint is enforced in the query itself.
 > ⚠️ **Scope writes too, not just reads.** Read hooks don't cover mutations: by
 > default `update` / `delete` / `restore` (and the bulk variants) match the row by
 > **id alone**, so a guard that only checks the route plus read-only scoping still
-> leaves `PUT`/`DELETE /:id` cross-tenant exploitable. Close it by scoping the
+> leaves `PUT`/`DELETE /:id` cross-tenant exploitable. The simplest fix is
+> [`scope()`](./scope.md), one rule for every read and write. Close it by scoping the
 > mutation criteria with
 > [`beforeMutate`](./lifecycle-hooks.md#securing-mutations-write-side-scoping)
 > (and `beforeReorder` for `reorder`) — ideally on a shared base service so every
