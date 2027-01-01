@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 
-const pkgRoot = resolve(__dirname, '../../..');
+const pkgRoot = resolve(process.cwd()); // the package: Jest's working directory (no __dirname in ES-module mode)
 const repoRoot = resolve(pkgRoot, '../..');
 const cli = join(pkgRoot, 'bin/nest-crud.js');
 const skillPath = join(pkgRoot, 'skills/nest-crud/SKILL.md');
@@ -13,7 +13,6 @@ const run = (args: string[]) => execFileSync(process.execPath, [cli, ...args], {
 
 /** The AI-assistant skill that ships in the package, and the `add-skill` command. */
 describe('AI skill + add-skill command', () => {
-    jest.setTimeout(30000); // each case starts a Node process
     let dir: string;
     beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'nest-crud-skill-')); });
     afterEach(() => { rmSync(dir, { recursive: true, force: true }); });

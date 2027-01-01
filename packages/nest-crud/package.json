@@ -14,6 +14,7 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
+    "test:esm": "node --experimental-vm-modules node_modules/jest/bin/jest.js -c jest.esm.config.js",
     "smoke": "tsc -p smoke/tsconfig.json && node smoke-out/smoke.js",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "eslint \"src/**/*.ts\" --fix",

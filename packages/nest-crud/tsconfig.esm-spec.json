@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.spec.json", "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler" } }

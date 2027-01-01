@@ -12,7 +12,7 @@ import { join, resolve, relative } from 'path';
  * any source file imports a `/dist/` or `/lib/` subpath of a @nestjs package.
  */
 describe('no blocked deep imports into @nestjs internals', () => {
-    const libDir = resolve(__dirname, '../../lib');
+    const libDir = resolve(process.cwd(), 'src/lib'); // no __dirname in ES-module mode
 
     // A *quoted* specifier `'@nestjs/<pkg>/dist/…'` or `'…/lib/…'` (import or
     // require). The leading quote means doc comments using backticks won't match.

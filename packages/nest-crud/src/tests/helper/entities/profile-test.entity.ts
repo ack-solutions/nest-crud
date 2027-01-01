@@ -1,4 +1,4 @@
-import { Entity, Column, OneToOne, JoinColumn, OneToMany } from 'typeorm';
+import { Entity, Column, OneToOne, JoinColumn, OneToMany, type Relation } from 'typeorm';
 
 import { User } from './user-test.entity';
 import { BaseEntity } from '../../../lib/base-entity';
@@ -21,7 +21,7 @@ export class Profile extends BaseEntity {
 
     @OneToOne(() => User, user => user.profile)
     @JoinColumn()
-    user: User;
+    user: Relation<User>;
 
     @OneToMany(() => ProfileAddress, address => address.profile, {
         cascade: true
