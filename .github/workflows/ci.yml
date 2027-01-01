@@ -13,6 +13,39 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    # Real databases, so the database-specific tests run on every change (without
+    # them those tests are skipped and only sql.js is exercised).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nest_crud_example
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nest_crud_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot" --health-interval 5s
+          --health-timeout 5s --health-retries 30
+
+    env:
+      TEST_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/nest_crud_example
+      TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/nest_crud_test
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: nest_crud_example
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4

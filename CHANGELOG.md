@@ -32,13 +32,19 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   leading zero or a 20-digit code was turned into a number, so it never matched (and
   `$startsWith: "01"` searched for `1%`). A numeric string becomes a number only when
   nothing is lost (`"12"` → 12).
+- **A text column is compared as text.** A value such as `7` reaches the server as a
+  number, and MySQL compares a text column with a number numerically, so
+  `where={"code":"7"}` also returned `007` and `7abc`. A number aimed at a text column
+  (`varchar`, `text`, `uuid`, …) is now sent as text. Found by running the tests on a
+  real MySQL.
 - **`null` in a filter matches.** `{ note: null }` and `{ note: { $eq: null } }` produced
   `= NULL`, which matches nothing; they now mean `IS NULL`, and `$ne: null` means
   `IS NOT NULL`. An array as the value means `IN` (`$ne` → `NOT IN`).
 - `{ $isNull: false }` now means `IS NOT NULL` (it meant `IS NULL`); the same for
   `$isNotNull`, `$isTrue`, `$isFalse`.
 - **`counts` does not count a row twice** when the filter joins a to-many relation,
-  quotes identifiers for the connected database (it used `"`, which MySQL rejects),
+  quotes identifiers for the connected database (it used `"`, so on MySQL every
+  `counts` request failed with a syntax error),
   and **refuses a hidden column as `groupByKey`** (the groups listed its values).
 - More request mistakes answer `400` instead of `500`: filtering by a relation column
   whose relation isn't in `relations`, an unknown `select` field, a `select` that isn't
@@ -48,6 +54,17 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   builder applies to it too.
 - Client (`@ackplus/nest-crud-request`): `where('field', null)`, `where('field', new Date())`
   and `where('field', [])` threw a `TypeError`; they now send `$eq`.
+
+### Tests
+
+- The query tests run on real **MySQL 8.4** and **PostgreSQL 16** as well as SQLite
+  (`TEST_MYSQL_URL` / `TEST_PG_URL`), and CI now starts both databases, so the
+  database-specific tests are no longer skipped there.
+- Fixed random test failures on macOS (a `404`, a wrong status code or
+  `Parse Error: Expected HTTP/` on an arbitrary request): supertest started the app on
+  every interface on a random port, and another local program listening on that port
+  number on `127.0.0.1` answered instead. Test apps now listen on `127.0.0.1`.
+  Test timeouts are 20 s (unit) and 30 s (end-to-end) so a busy machine doesn't fail them.
 
 ### Added
 

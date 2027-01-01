@@ -11,7 +11,15 @@ import { WhereOperatorRegistry } from './where-operators';
  * allowed. WHERE uses the default (entity-column) resolver; HAVING passes one that
  * maps aggregate aliases to a derived-table column.
  */
-export type LhsResolver = (key: string) => { expr: string; allowed: boolean };
+export type LhsResolver = (key: string) => { expr: string; allowed: boolean; text?: boolean };
+
+/**
+ * A number compared with a text column is sent as text. A query-string value such as
+ * `7` arrives as a number, and MySQL compares a text column with a number
+ * numerically — `code = 7` also matches '007' and '7abc'.
+ */
+const asText = (value: any): any =>
+    Array.isArray(value) ? value.map(asText) : typeof value === 'number' ? String(value) : value;
 
 /**
  * WhereQueryBuilder class for handling complex where conditions in TypeORM queries.
@@ -51,6 +59,7 @@ export class WhereQueryBuilder {
         return (key) => ({
             expr: this.helper.getColumnSql(key),
             allowed: this.helper.isAllowedField(key),
+            text: QueryBuilderHelper.isTextColumn(this.helper.findColumn(key)?.column),
         });
     }
 
@@ -176,7 +185,7 @@ export class WhereQueryBuilder {
             // Handle comparison operators ($eq, $gt, $lt, etc.)
             if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                 for (const op in value) {
-                    const val = value[op];
+                    const val = resolved.text ? asText(value[op]) : value[op];
 
                     const { query, params: subParams } = this.parseWhereObjectToQueryAndParams(column, val, op as WhereOperatorEnum);
                     if (query) {
@@ -187,7 +196,7 @@ export class WhereQueryBuilder {
             }
             // Handle simple equality conditions (null → IS NULL, array → IN; see $eq)
             else {
-                const { query, params: subParams } = this.parseWhereObjectToQueryAndParams(column, value);
+                const { query, params: subParams } = this.parseWhereObjectToQueryAndParams(column, resolved.text ? asText(value) : value);
                 if (query) {
                     queryParts.push(query);
                     Object.assign(params, subParams);

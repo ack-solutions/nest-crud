@@ -34,7 +34,8 @@ describe('counts endpoint honours the filter (nested where + soft-delete)', () =
         });
         app = moduleRef.createNestApplication();
         app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-        await app.init();
+        // 127.0.0.1 only: see createCrudTestApp.
+        await app.listen(0, '127.0.0.1');
         dataSource = app.get(DataSource);
         repo = dataSource.getRepository(User);
     });

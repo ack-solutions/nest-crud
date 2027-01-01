@@ -66,6 +66,10 @@ export async function createCrudTestApp(options: CrudOptions) {
     // Enable validation
     app.useGlobalPipes(new ValidationPipe());
 
-    await app.init();
+    // Listen on 127.0.0.1 ourselves. Left to supertest, the server binds every interface
+    // on a random port and the request goes to 127.0.0.1 — where, on macOS, another
+    // program already listening on that port number answers it instead (random 404s,
+    // wrong status codes, "Parse Error: Expected HTTP/").
+    await app.listen(0, '127.0.0.1');
     return app;
 }

@@ -21,7 +21,8 @@ async function boot(pipe: ValidationPipe): Promise<INestApplication> {
     });
     const app = moduleRef.createNestApplication();
     app.useGlobalPipes(pipe);
-    await app.init();
+    // 127.0.0.1 only: see createCrudTestApp.
+    await app.listen(0, '127.0.0.1');
     await app.get(DataSource).synchronize(true);
     return app;
 }

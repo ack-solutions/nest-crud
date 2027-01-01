@@ -74,7 +74,7 @@ the full form is `{ "field": { "$operator": value } }`.
 | `$ieq` | case-insensitive equals | `{ "name": { "$ieq": "john" } }` |
 | `$gt` `$gte` | greater than / or equal | `{ "age": { "$gte": 18 } }` |
 | `$lt` `$lte` | less than / or equal | `{ "age": { "$lt": 65 } }` |
-| `$like` `$notLike` | SQL LIKE (case-sensitive) | `{ "name": { "$like": "%jo%" } }` |
+| `$like` `$notLike` | SQL LIKE (case follows the database: sensitive on PostgreSQL, insensitive on MySQL / SQLite by default) | `{ "name": { "$like": "%jo%" } }` |
 | `$iLike` `$notIlike` | LIKE (case-insensitive) | `{ "name": { "$iLike": "%JO%" } }` |
 | `$startsWith` `$endsWith` | prefix / suffix match | `{ "name": { "$startsWith": "Jo" } }` |
 | `$iStartsWith` `$iEndsWith` | prefix / suffix (case-insensitive) | `{ "name": { "$iStartsWith": "jo" } }` |

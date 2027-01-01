@@ -45,9 +45,9 @@
   "license": "MIT",
   "author": "Ackplus",
   "dependencies": {
-    "pluralize": "^8.0.0",
     "deepmerge": "^4.3.1",
     "lodash": "^4.17.21",
+    "pluralize": "^8.0.0",
     "qs": "^6.11.2"
   },
   "peerDependencies": {
@@ -56,34 +56,35 @@
     "@nestjs/platform-express": "^10 || ^11",
     "@nestjs/swagger": "^10 || ^11",
     "@nestjs/typeorm": "^10 || ^11",
+    "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
-    "typeorm": "^0.3.21",
     "reflect-metadata": "^0.1.13 || ^0.2.0",
-    "class-transformer": "^0.5.1"
+    "typeorm": "^0.3.21"
   },
   "devDependencies": {
-    "typescript": "^5.7.3",
-    "@types/deepmerge": "^2.2.0",
-    "@types/lodash": "^4.17.0",
-    "@types/qs": "^6.9.12",
-    "@types/node": "^22.0.0",
-    "@types/jest": "^30.0.0",
-    "@types/supertest": "^6.0.2",
     "@nestjs/common": "^11.0.1",
     "@nestjs/core": "^11.0.1",
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/swagger": "^11.0.0",
-    "@nestjs/typeorm": "^11.0.0",
     "@nestjs/testing": "^11.0.1",
+    "@nestjs/typeorm": "^11.0.0",
+    "@types/deepmerge": "^2.2.0",
+    "@types/jest": "^30.0.0",
+    "@types/lodash": "^4.17.0",
+    "@types/node": "^22.0.0",
+    "@types/qs": "^6.9.12",
+    "@types/supertest": "^6.0.2",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "jest": "^30.0.0",
+    "mysql2": "^3.27.0",
     "pg": "^8.21.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "sql.js": "^1.10.0",
     "supertest": "^7.0.0",
     "ts-jest": "^29.4.0",
-    "typeorm": "^0.3.20"
+    "typeorm": "^0.3.20",
+    "typescript": "^5.7.3"
   }
 }

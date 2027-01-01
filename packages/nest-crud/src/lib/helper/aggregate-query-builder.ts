@@ -279,7 +279,11 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
             if (!col) {
                 return { expr: '', allowed: false };
             }
-            return { expr: `${quote}${compiled.alias}${quote}.${quote}${col.databaseName}${quote}`, allowed: true };
+            return {
+                expr: `${quote}${compiled.alias}${quote}.${quote}${col.databaseName}${quote}`,
+                allowed: true,
+                text: QueryBuilderHelper.isTextColumn(col),
+            };
         };
 
         const wb = new WhereQueryBuilder(helper);

@@ -49,7 +49,8 @@ describe('reorder (HTTP)', () => {
 
         app = moduleRef.createNestApplication();
         app.useGlobalPipes(new ValidationPipe());
-        await app.init();
+        // 127.0.0.1 only: see createCrudTestApp.
+        await app.listen(0, '127.0.0.1');
     });
 
     afterAll(async () => {

@@ -32,7 +32,17 @@ class Item extends BaseEntity {
     @OneToMany(() => Part, (p) => p.item) parts: Part[];
 }
 
-describe('query correctness', () => {
+/**
+ * Runs on sql.js always, and on real databases when a URL is given (the schema of
+ * that database is dropped and recreated — point it at one you can reset):
+ *   TEST_MYSQL_URL=mysql://root:pw@localhost:3306/db   (needs the `mysql2` driver)
+ *   TEST_PG_URL=postgres://postgres:pw@localhost:5432/db
+ */
+const targets: Array<[string, Record<string, any>]> = [['sqljs', { type: 'sqljs' }]];
+if (process.env.TEST_MYSQL_URL) targets.push(['mysql', { type: 'mysql', url: process.env.TEST_MYSQL_URL }]);
+if (process.env.TEST_PG_URL) targets.push(['postgres', { type: 'postgres', url: process.env.TEST_PG_URL }]);
+
+describe.each(targets)('query correctness (%s)', (_name, connection) => {
     let ds: DataSource;
     let svc: CrudService<Item>;
     let ann: Owner;
@@ -43,7 +53,7 @@ describe('query correctness', () => {
     const status = (p: Promise<any>) => p.then(() => 200, (e) => e.status ?? 500);
 
     beforeAll(async () => {
-        ds = await new DataSource({ type: 'sqljs', entities: [Owner, Part, Item], synchronize: true } as any).initialize();
+        ds = await new DataSource({ ...connection, entities: [Owner, Part, Item], synchronize: true, dropSchema: true } as any).initialize();
         ann = await ds.getRepository(Owner).save({ fullName: 'Ann' });
         const items: Item[] = await ds.getRepository(Item).save([
             { code: '007', qty: 1, note: 'a', ownerId: ann.id, secret: 's1' },
@@ -93,6 +103,14 @@ describe('query correctness', () => {
             expect(await codes({ where: { code: { $startsWith: '01' } } })).toEqual(['0123456789']);
             const parsed = RequestQueryParser.parse({ where: '{"a":"12","b":"1.5","c":"007","d":"12345678901234567890","e":"1.50"}' });
             expect(parsed.where).toEqual({ a: 12, b: 1.5, c: '007', d: '12345678901234567890', e: '1.50' });
+        });
+
+        it('a text column is compared as text (MySQL would match 007 for 7)', async () => {
+            expect(await codes({ where: { code: '7' } })).toEqual(['7']);
+            expect(await codes({ where: { code: 7 } })).toEqual(['7']);
+            expect(await codes({ where: { code: { $in: [7] } } })).toEqual(['7']);
+            expect(await codes({ where: { qty: '2' } })).toEqual(['7']);
+            expect(await codes({ relations: ['owner'], where: { 'owner.fullName': 7 } })).toEqual([]);
         });
 
         it('null means IS NULL / IS NOT NULL', async () => {

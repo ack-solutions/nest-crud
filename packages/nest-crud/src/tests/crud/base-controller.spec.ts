@@ -69,7 +69,8 @@ describe('Base controller — a shared endpoint on every CRUD resource', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
-    await app.init();
+    // 127.0.0.1 only: see createCrudTestApp.
+    await app.listen(0, '127.0.0.1');
   });
 
   afterAll(async () => {
