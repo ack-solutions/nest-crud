@@ -73,7 +73,7 @@ Declared peer ranges:
 | `@nestjs/common` | `^10 \|\| ^11 \|\| ^12` |
 | `@nestjs/core` | `^10 \|\| ^11 \|\| ^12` |
 | `@nestjs/platform-express` | `^10 \|\| ^11 \|\| ^12` |
-| `@nestjs/swagger` | `^10 \|\| ^11 \|\| ^12` |
+| `@nestjs/swagger` | `^7.1 \|\| ^8 \|\| ^11 \|\| ^12` (7 / 8 go with NestJS 10) |
 | `@nestjs/typeorm` | `^10 \|\| ^11 \|\| ^12` |
 | `typeorm` | `^0.3.21 \|\| ^1.0.0` |
 | `class-validator` | `^0.14.1 \|\| ^0.15.0` |

@@ -78,9 +78,30 @@ jobs:
       - name: Smoke test of the built package (plain Node)
         run: pnpm -C packages/nest-crud smoke
 
-  latest-stack:
-    name: Latest NestJS / TypeORM / class-validator
+  compat:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+
+    # The edges of the supported range. The versions are installed on top of the
+    # lockfile on purpose: this job is what tells us when a release breaks something.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Oldest stack (Node 20, NestJS 10, Swagger 7, TypeORM 0.3.21)
+            node: 20
+            full: true
+            packages: >-
+              @nestjs/common@^10 @nestjs/core@^10 @nestjs/platform-express@^10
+              @nestjs/testing@^10 @nestjs/swagger@^7 @nestjs/typeorm@^10
+              typeorm@0.3.21 class-validator@0.14.1
+          - name: Latest NestJS / TypeORM / class-validator
+            node: 22
+            full: false   # Jest cannot load NestJS 12 (ES modules) yet: smoke test only
+            packages: >-
+              @nestjs/common@^12 @nestjs/core@^12 @nestjs/platform-express@^12
+              @nestjs/swagger@^12 @nestjs/typeorm@^12 @nestjs/testing@^12
+              typeorm@^1 class-validator@^0.15
 
     services:
       postgres:
@@ -122,23 +143,21 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The newest majors the package declares support for. Not in the lockfile on
-      # purpose: this job is what tells us when a new release breaks something.
-      - name: Install the latest NestJS 12, TypeORM 1 and class-validator 0.15
-        run: >-
-          pnpm -C packages/nest-crud add -D
-          @nestjs/common@^12 @nestjs/core@^12 @nestjs/platform-express@^12
-          @nestjs/swagger@^12 @nestjs/typeorm@^12 @nestjs/testing@^12
-          typeorm@^1 class-validator@^0.15
+      - name: Install this stack's versions
+        run: pnpm -C packages/nest-crud add -D ${{ matrix.packages }}
 
       - name: Build
         run: pnpm -C packages/nest-crud build
+
+      - name: Full test suite
+        if: matrix.full
+        run: pnpm -C packages/nest-crud test
 
       - name: Smoke test (SQLite)
         run: pnpm -C packages/nest-crud smoke

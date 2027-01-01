@@ -14,7 +14,7 @@ npm install @nestjs/common @nestjs/core @nestjs/platform-express \
 ```
 
 `@ackplus/nest-crud` declares these as **peer** dependencies so it uses the same
-NestJS/TypeORM versions as your app. It supports NestJS 10, 11 and 12, TypeORM 0.3 and 1.x, and
+NestJS/TypeORM versions as your app. It supports NestJS 10 (with `@nestjs/swagger` 7 or 8), 11 and 12, TypeORM 0.3 and 1.x, and
 `class-validator` 0.14 and 0.15. NestJS 12 needs Node 20.19 or newer (NestJS's own
 requirement).
 

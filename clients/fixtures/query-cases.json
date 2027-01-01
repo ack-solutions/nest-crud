@@ -1,0 +1,640 @@
+{
+  "_about": "Shared contract for the JavaScript and Dart query builders. Each case lists builder calls (ops) and the query they must produce, in nested form. Both test suites run every case, and also check that the flat form (JSON strings) loads back to the same query. A value of the form {\"$date\": \"<ISO 8601>\"} stands for a Date / DateTime.",
+  "cases": [
+    {
+      "name": "equality, paging",
+      "ops": [
+        {
+          "op": "where",
+          "field": "status",
+          "value": "active"
+        },
+        {
+          "op": "take",
+          "value": 20
+        },
+        {
+          "op": "skip",
+          "value": 0
+        }
+      ],
+      "expect": {
+        "where": {
+          "status": {
+            "$eq": "active"
+          }
+        },
+        "take": 20,
+        "skip": 0
+      }
+    },
+    {
+      "name": "operators on one field merge",
+      "ops": [
+        {
+          "op": "whereOp",
+          "field": "age",
+          "operator": "$gte",
+          "value": 18
+        },
+        {
+          "op": "whereOp",
+          "field": "age",
+          "operator": "$lt",
+          "value": 65
+        }
+      ],
+      "expect": {
+        "where": {
+          "age": {
+            "$gte": 18,
+            "$lt": 65
+          }
+        }
+      }
+    },
+    {
+      "name": "null, list and date values",
+      "ops": [
+        {
+          "op": "where",
+          "field": "deletedAt",
+          "value": null
+        },
+        {
+          "op": "where",
+          "field": "role",
+          "value": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "op": "where",
+          "field": "createdAt",
+          "value": {
+            "$date": "2026-01-02T03:04:05.000Z"
+          }
+        }
+      ],
+      "expect": {
+        "where": {
+          "deletedAt": {
+            "$eq": null
+          },
+          "role": {
+            "$eq": [
+              "a",
+              "b"
+            ]
+          },
+          "createdAt": {
+            "$eq": "2026-01-02T03:04:05.000Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "$ strings: a known operator name is a flag, anything else is a value",
+      "ops": [
+        {
+          "op": "where",
+          "field": "deletedAt",
+          "value": "$isNull"
+        },
+        {
+          "op": "where",
+          "field": "price",
+          "value": "$100"
+        }
+      ],
+      "expect": {
+        "where": {
+          "deletedAt": {
+            "$isNull": true
+          },
+          "price": {
+            "$eq": "$100"
+          }
+        }
+      }
+    },
+    {
+      "name": "an operator map is used as is; any other map is compared with $eq",
+      "ops": [
+        {
+          "op": "where",
+          "field": "age",
+          "value": {
+            "$between": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "op": "where",
+          "field": "meta",
+          "value": {
+            "a": 1
+          }
+        }
+      ],
+      "expect": {
+        "where": {
+          "age": {
+            "$between": [
+              1,
+              2
+            ]
+          },
+          "meta": {
+            "$eq": {
+              "a": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "or / and groups",
+      "ops": [
+        {
+          "op": "where",
+          "field": "active",
+          "value": true
+        },
+        {
+          "op": "orWhere",
+          "field": "role",
+          "value": "admin"
+        },
+        {
+          "op": "orWhereOp",
+          "field": "age",
+          "operator": "$gt",
+          "value": 40
+        },
+        {
+          "op": "andWhere",
+          "field": "team",
+          "value": "x"
+        }
+      ],
+      "expect": {
+        "where": {
+          "active": {
+            "$eq": true
+          },
+          "$or": [
+            {
+              "role": {
+                "$eq": "admin"
+              }
+            },
+            {
+              "age": {
+                "$gt": 40
+              }
+            }
+          ],
+          "$and": [
+            {
+              "team": {
+                "$eq": "x"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "raw condition merges with built ones",
+      "ops": [
+        {
+          "op": "where",
+          "field": "a",
+          "value": 1
+        },
+        {
+          "op": "whereRaw",
+          "value": {
+            "$or": [
+              {
+                "b": 2
+              },
+              {
+                "c": 3
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "where": {
+          "a": {
+            "$eq": 1
+          },
+          "$or": [
+            {
+              "b": 2
+            },
+            {
+              "c": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "relations: plain, select, where, inner join",
+      "ops": [
+        {
+          "op": "relation",
+          "name": "profile"
+        },
+        {
+          "op": "relation",
+          "name": "posts",
+          "select": [
+            "id",
+            "title"
+          ]
+        },
+        {
+          "op": "relation",
+          "name": "comments",
+          "select": [
+            "id"
+          ],
+          "where": {
+            "status": "ok"
+          },
+          "joinType": "inner"
+        }
+      ],
+      "expect": {
+        "relations": {
+          "profile": true,
+          "posts": {
+            "select": [
+              "id",
+              "title"
+            ]
+          },
+          "comments": {
+            "select": [
+              "id"
+            ],
+            "where": {
+              "status": "ok"
+            },
+            "joinType": "inner"
+          }
+        }
+      }
+    },
+    {
+      "name": "select, order, soft-delete flags",
+      "ops": [
+        {
+          "op": "select",
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        {
+          "op": "order",
+          "field": "name",
+          "direction": "ASC"
+        },
+        {
+          "op": "order",
+          "field": "createdAt",
+          "direction": "DESC"
+        },
+        {
+          "op": "withDeleted",
+          "value": true
+        },
+        {
+          "op": "onlyDeleted",
+          "value": false
+        }
+      ],
+      "expect": {
+        "select": [
+          "id",
+          "name"
+        ],
+        "order": {
+          "name": "ASC",
+          "createdAt": "DESC"
+        },
+        "withDeleted": true,
+        "onlyDeleted": false
+      }
+    },
+    {
+      "name": "aggregate with having and order on its alias",
+      "ops": [
+        {
+          "op": "aggregate",
+          "fn": "count",
+          "field": "posts.id",
+          "as": "postCount"
+        },
+        {
+          "op": "havingOp",
+          "field": "postCount",
+          "operator": "$gte",
+          "value": 2
+        },
+        {
+          "op": "order",
+          "field": "postCount",
+          "direction": "DESC"
+        }
+      ],
+      "expect": {
+        "aggregates": [
+          {
+            "fn": "count",
+            "field": "posts.id",
+            "as": "postCount"
+          }
+        ],
+        "having": {
+          "postCount": {
+            "$gte": 2
+          }
+        },
+        "order": {
+          "postCount": "DESC"
+        }
+      }
+    },
+    {
+      "name": "start from nested options",
+      "ops": [
+        {
+          "op": "options",
+          "value": {
+            "where": {
+              "a": 1
+            },
+            "relations": [
+              "posts"
+            ],
+            "select": [
+              "id"
+            ],
+            "order": {
+              "a": "ASC"
+            },
+            "take": 5
+          }
+        },
+        {
+          "op": "where",
+          "field": "b",
+          "value": 2
+        },
+        {
+          "op": "relation",
+          "name": "profile"
+        }
+      ],
+      "expect": {
+        "where": {
+          "a": 1,
+          "b": {
+            "$eq": 2
+          }
+        },
+        "relations": {
+          "posts": true,
+          "profile": true
+        },
+        "select": [
+          "id"
+        ],
+        "order": {
+          "a": "ASC"
+        },
+        "take": 5
+      }
+    },
+    {
+      "name": "start from flat options (JSON strings)",
+      "ops": [
+        {
+          "op": "options",
+          "value": {
+            "where": "{\"a\":1}",
+            "relations": "[\"posts\"]",
+            "select": "[\"id\"]",
+            "order": "{\"a\":\"ASC\"}",
+            "aggregates": "[{\"fn\":\"count\",\"field\":\"posts.id\",\"as\":\"n\"}]",
+            "having": "{\"n\":{\"$gt\":0}}"
+          }
+        }
+      ],
+      "expect": {
+        "where": {
+          "a": 1
+        },
+        "relations": {
+          "posts": true
+        },
+        "select": [
+          "id"
+        ],
+        "order": {
+          "a": "ASC"
+        },
+        "aggregates": [
+          {
+            "fn": "count",
+            "field": "posts.id",
+            "as": "n"
+          }
+        ],
+        "having": {
+          "n": {
+            "$gt": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "options: one relation name, a list of where conditions",
+      "ops": [
+        {
+          "op": "options",
+          "value": {
+            "relations": "posts",
+            "where": [
+              {
+                "a": 1
+              }
+            ]
+          }
+        },
+        {
+          "op": "where",
+          "field": "b",
+          "value": 2
+        }
+      ],
+      "expect": {
+        "relations": {
+          "posts": true
+        },
+        "where": {
+          "$and": [
+            {
+              "a": 1
+            }
+          ],
+          "b": {
+            "$eq": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "merge keeps what was built; shallow replaces a key",
+      "ops": [
+        {
+          "op": "where",
+          "field": "a",
+          "value": 1
+        },
+        {
+          "op": "relation",
+          "name": "posts"
+        },
+        {
+          "op": "having",
+          "field": "n",
+          "value": 2
+        },
+        {
+          "op": "merge",
+          "value": {
+            "take": 5
+          }
+        },
+        {
+          "op": "merge",
+          "value": {
+            "select": [
+              "id"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "where": {
+          "a": {
+            "$eq": 1
+          }
+        },
+        "relations": {
+          "posts": true
+        },
+        "having": {
+          "n": {
+            "$eq": 2
+          }
+        },
+        "take": 5,
+        "select": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "shallow merge replaces where",
+      "ops": [
+        {
+          "op": "where",
+          "field": "a",
+          "value": 1
+        },
+        {
+          "op": "merge",
+          "value": {
+            "where": {
+              "b": 2
+            }
+          }
+        }
+      ],
+      "expect": {
+        "where": {
+          "b": 2
+        }
+      }
+    },
+    {
+      "name": "deep merge: maps merge, lists replace",
+      "ops": [
+        {
+          "op": "options",
+          "value": {
+            "select": [
+              "a",
+              "b"
+            ],
+            "order": {
+              "a": "ASC"
+            }
+          }
+        },
+        {
+          "op": "where",
+          "field": "a",
+          "value": 1
+        },
+        {
+          "op": "merge",
+          "deep": true,
+          "value": {
+            "where": {
+              "b": 2
+            },
+            "select": [
+              "c"
+            ],
+            "order": {
+              "b": "DESC"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "where": {
+          "a": {
+            "$eq": 1
+          },
+          "b": 2
+        },
+        "select": [
+          "c"
+        ],
+        "order": {
+          "a": "ASC",
+          "b": "DESC"
+        }
+      }
+    },
+    {
+      "name": "nothing built gives an empty query",
+      "ops": [],
+      "expect": {}
+    }
+  ]
+}
