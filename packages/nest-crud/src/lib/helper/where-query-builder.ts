@@ -1,7 +1,8 @@
 import { SelectQueryBuilder } from 'typeorm';
 
 import { WhereObject, WhereOperatorEnum, WhereOptions } from '../types';
-import { QueryBuilderHelper } from './query-builder-helper';
+import { FieldValueType, QueryBuilderHelper } from './query-builder-helper';
+import { coerceFilterValue } from './field-value';
 import { BadRequestException } from '@nestjs/common';
 import { QueryDebugger } from './query-debug.helper';
 import { WhereOperatorRegistry } from './where-operators';
@@ -11,15 +12,7 @@ import { WhereOperatorRegistry } from './where-operators';
  * allowed. WHERE uses the default (entity-column) resolver; HAVING passes one that
  * maps aggregate aliases to a derived-table column.
  */
-export type LhsResolver = (key: string) => { expr: string; allowed: boolean; text?: boolean };
-
-/**
- * A number compared with a text column is sent as text. A query-string value such as
- * `7` arrives as a number, and MySQL compares a text column with a number
- * numerically — `code = 7` also matches '007' and '7abc'.
- */
-const asText = (value: any): any =>
-    Array.isArray(value) ? value.map(asText) : typeof value === 'number' ? String(value) : value;
+export type LhsResolver = (key: string) => { expr: string; allowed: boolean; type?: FieldValueType };
 
 /**
  * WhereQueryBuilder class for handling complex where conditions in TypeORM queries.
@@ -59,7 +52,7 @@ export class WhereQueryBuilder {
         return (key) => ({
             expr: this.helper.getColumnSql(key),
             allowed: this.helper.isAllowedField(key),
-            text: this.helper.resolve(key).valueType === 'text',
+            type: this.helper.resolve(key).valueType,
         });
     }
 
@@ -185,7 +178,7 @@ export class WhereQueryBuilder {
             // Handle comparison operators ($eq, $gt, $lt, etc.)
             if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                 for (const op in value) {
-                    const val = resolved.text ? asText(value[op]) : value[op];
+                    const val = coerceFilterValue(value[op], resolved.type, op, key, this.helper.dbType);
 
                     const { query, params: subParams } = this.parseWhereObjectToQueryAndParams(column, val, op as WhereOperatorEnum);
                     if (query) {
@@ -196,7 +189,7 @@ export class WhereQueryBuilder {
             }
             // Handle simple equality conditions (null → IS NULL, array → IN; see $eq)
             else {
-                const { query, params: subParams } = this.parseWhereObjectToQueryAndParams(column, resolved.text ? asText(value) : value);
+                const { query, params: subParams } = this.parseWhereObjectToQueryAndParams(column, coerceFilterValue(value, resolved.type, '$eq', key, this.helper.dbType));
                 if (query) {
                     queryParts.push(query);
                     Object.assign(params, subParams);

@@ -8,7 +8,7 @@ type ColumnMetadata = EntityMetadata['columns'][number];
 type RelationMetadata = EntityMetadata['relations'][number];
 
 /** What kind of value a column holds, as far as filtering and aggregating care. */
-export type FieldValueType = 'text' | 'number' | 'boolean' | 'date' | 'other';
+export type FieldValueType = 'text' | 'uuid' | 'number' | 'boolean' | 'date' | 'other';
 
 /**
  * Everything the package needs to know about a field path such as `name`,
@@ -54,7 +54,8 @@ export function valueTypeOf(column: ColumnMetadata | undefined): FieldValueType 
     if (typeof type !== 'string') return 'other';
 
     const name = type.toLowerCase().replace(/\(.*\)/, '').replace(/\b(unsigned|zerofill)\b/g, '').replace(/\s+/g, ' ').trim();
-    if (/char|text|string|uuid|citext/.test(name)) return 'text';
+    if (name === 'uuid') return 'uuid';
+    if (/char|text|string|citext/.test(name)) return 'text';
     if (NUMERIC_TYPES.has(name) || /\b(int|integer)\b/.test(name)) return 'number';
     if (name === 'boolean' || name === 'bool') return 'boolean';
     if (/^(date|time|datetime|timestamp)/.test(name)) return 'date';

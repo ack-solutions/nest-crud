@@ -49,7 +49,7 @@ describe('resolveField', () => {
         expect(field('balance').valueType).toBe('number');
         expect(field('active').valueType).toBe('boolean');
         expect(field('createdAt').valueType).toBe('date');
-        expect(field('id').valueType).toBe('text');
+        expect(field('id').valueType).toBe('uuid');
         expect(field('meta').valueType).toBe('other');
     });
 
@@ -91,7 +91,8 @@ describe('resolveField', () => {
 
     it('valueTypeOf reads declared type names', () => {
         const type = (t: any) => valueTypeOf({ type: t } as any);
-        expect(['varchar', 'character varying', 'text', 'uuid', 'citext', 'char(3)'].map(type)).toEqual(Array(6).fill('text'));
+        expect(['varchar', 'character varying', 'text', 'citext', 'char(3)'].map(type)).toEqual(Array(5).fill('text'));
+        expect(type('uuid')).toBe('uuid');
         expect(['int', 'integer', 'bigint', 'int unsigned', 'decimal(10,2)', 'double precision', 'float8', 'money', 'unsigned big int'].map(type)).toEqual(Array(9).fill('number'));
         expect(['boolean', 'bool'].map(type)).toEqual(['boolean', 'boolean']);
         expect(['date', 'datetime', 'timestamp', 'timestamptz', 'timestamp with time zone', 'time'].map(type)).toEqual(Array(6).fill('date'));

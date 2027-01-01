@@ -87,6 +87,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         // Compile each aggregate to a correlated scalar subquery.
         const compiled = (options.aggregates || []).map((spec) => helper.compileAggregate(spec));
         const aggAliases = new Set(compiled.map((c) => c.as));
+        const numericAliases = new Set(compiled.filter((c) => c.numeric).map((c) => c.as));
 
         // Plan ordering: aggregate alias → derived column directly; root column →
         // select it into the derived table under a private alias and order by that.
@@ -157,7 +158,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
             havingBuilder.setParamsPrefix('having_param_');
             const resolver: LhsResolver = (key) =>
                 aggAliases.has(key)
-                    ? { expr: `t.${q(key)}`, allowed: true }
+                    ? { expr: `t.${q(key)}`, allowed: true, type: numericAliases.has(key) ? 'number' as const : undefined }
                     : { expr: '', allowed: false };
             const compiledHaving = havingBuilder.buildWhereQueryAndParams(options.having, resolver);
             havingQuery = compiledHaving.query;
@@ -273,7 +274,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
             return {
                 expr: `${quote}${compiled.alias}${quote}.${quote}${field.column!.databaseName}${quote}`,
                 allowed: true,
-                text: field.valueType === 'text',
+                type: field.valueType,
             };
         };
 
