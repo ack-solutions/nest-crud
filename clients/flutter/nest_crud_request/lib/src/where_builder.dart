@@ -17,14 +17,19 @@ class WhereBuilder {
   Map<String, dynamic> _where = {};
 
   WhereBuilder([dynamic where]) {
-    if (where is String) {
-      _where = Map<String, dynamic>.from(jsonDecode(where) as Map);
-    } else if (where is Map) {
-      _where = Map<String, dynamic>.from(where);
+    final parsed = where is String ? jsonDecode(where) : where;
+    if (parsed is List) {
+      // A list of conditions means "all of them" (the server reads it the same way).
+      _where = {r'$and': List<dynamic>.from(parsed)};
+    } else if (parsed is Map) {
+      _where = Map<String, dynamic>.from(parsed);
     }
   }
 
-  bool _isOperator(dynamic value) => value is String && value.startsWith(r'$');
+  /// `where('deletedAt', r'$isNull')` is the short form of an operator that takes
+  /// no value. Only the known operator names count: any other string that starts
+  /// with `$` (`'$100'`) is an ordinary value.
+  bool _isOperator(dynamic value) => value is String && WhereOperator.values.any((op) => op.value == value);
 
   WhereBuilder clear() {
     _where = {};
@@ -68,7 +73,8 @@ class WhereBuilder {
 
   bool hasConditions() => _where.isNotEmpty;
   Map<String, dynamic> toObject() => _where;
-  String toJson() => jsonEncode(_where);
+  String toJson() =>
+      jsonEncode(_where, toEncodable: (v) => v is DateTime ? v.toUtc().toIso8601String() : v);
 
   // ---- internals (mirror the JS parseCondition) ----
 

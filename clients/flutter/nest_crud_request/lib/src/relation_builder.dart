@@ -9,12 +9,24 @@ class RelationBuilder {
   }
 
   RelationBuilder setRelations(dynamic relations) {
+    if (relations is String) {
+      // JSON (the flat query form) or a single relation name.
+      dynamic parsed;
+      try {
+        parsed = jsonDecode(relations);
+      } catch (_) {
+        parsed = null;
+      }
+      return parsed is List || parsed is Map ? setRelations(parsed) : add(relations);
+    }
     if (relations is List) {
       for (final r in relations) {
-        add(r as String);
+        if (r is Map) {
+          _relations.addAll(Map<String, dynamic>.from(r));
+        } else {
+          add(r as String);
+        }
       }
-    } else if (relations is String) {
-      _relations = Map<String, dynamic>.from(jsonDecode(relations) as Map);
     } else if (relations is Map) {
       _relations = Map<String, dynamic>.from(relations);
     }
@@ -53,5 +65,6 @@ class RelationBuilder {
 
   bool hasRelations() => _relations.isNotEmpty;
   Map<String, dynamic> toObject() => _relations;
-  String toJson() => jsonEncode(_relations);
+  String toJson() =>
+      jsonEncode(_relations, toEncodable: (v) => v is DateTime ? v.toUtc().toIso8601String() : v);
 }

@@ -673,7 +673,7 @@ export class CrudService<T extends BaseEntity> {
         // Parse filter if it's a raw query parameter
         let queryBuilder = this.createFindQueryBuilder();
         let query = queryBuilder.build(parsedOptions);
-        query = await this.beforeCounts(query);
+        query = await this.beforeCounts(query, request);
         queryBuilder.assertOrderKeys(query);
 
         let result: ICountsResult = {

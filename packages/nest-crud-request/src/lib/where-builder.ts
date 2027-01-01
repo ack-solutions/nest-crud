@@ -7,12 +7,19 @@ export class WhereBuilder {
 
     private whereObject: Record<string, any> = {};
 
-    constructor(where?: Record<string, any> | string) {
-        this.whereObject = typeof where === 'string' ? JSON.parse(where) : where || {};
+    constructor(where?: Record<string, any> | Record<string, any>[] | string) {
+        const parsed = typeof where === 'string' ? JSON.parse(where) : where;
+        // A list of conditions means "all of them" (the server reads it the same way).
+        this.whereObject = Array.isArray(parsed) ? { $and: parsed } : parsed || {};
     }
 
+    /**
+     * `where('deletedAt', '$isNull')` is the short form of an operator that takes no
+     * value. Only the known operator names count: any other string that starts with
+     * `$` (`'$100'`) is an ordinary value.
+     */
     private isOperator(value: any): boolean {
-        return `${value}`.startsWith('$');
+        return typeof value === 'string' && (Object.values(WhereOperatorEnum) as string[]).includes(value);
     }
 
     clear(): this {
@@ -88,6 +95,12 @@ export class WhereBuilder {
                 // if there are only two arguments, the operator is EQ
                 field = args[0];
                 value = args[1];
+
+                // `undefined` means "no filter": where('status', filter.status) adds
+                // nothing while the filter is unset. Use `null` to match empty values.
+                if (value === undefined) {
+                    return this;
+                }
 
                 // An operator object ({ $gt: 5 }) is used as is; null, a Date, an array
                 // or any other value is compared with $eq.

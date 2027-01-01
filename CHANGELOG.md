@@ -4,6 +4,51 @@ All notable changes to `@ackplus/nest-crud` and `@ackplus/nest-crud-request` are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **A global `maxPerPage` is applied.** A limit set with `NestCrudModule.forRoot` /
+  `CrudConfigService.load` was ignored by every controller declared before that call,
+  which is the normal import order: the default (5000) had been fixed when `@Crud` ran.
+  The limit is now read per request. A limit set on the controller still wins.
+- **A custom DTO is validated by the package's own pipe.** The pipe passed a
+  validation group, and class-validator then skips every rule that has no group, so
+  `dto.create` / `dto.update` were only checked if the app added a global
+  `ValidationPipe`. With `validation: { whitelist: true, forbidNonWhitelisted: true }`
+  (the README example) every request was refused. A DTO is now validated as written,
+  on the single and the bulk routes. A DTO that uses validation groups keeps the group
+  rules.
+- `beforeCounts` receives the counts request as its second argument (it was always
+  `undefined`).
+- Clients (`@ackplus/nest-crud-request`, `nest_crud_request` for Dart):
+  - `mergeOptions()` kept nothing that `where()`, `addRelation()` or `having()` had
+    built. It now keeps the query and merges into it; a deep merge replaces arrays.
+  - A string value starting with `$` (`'$100'`) was sent as an operator. Only known
+    operator names are operators.
+  - A query saved with `toObject()` / `toJson()` can be loaded again with
+    `new QueryBuilder(saved)`; `select` / `order` were double-encoded and aggregates
+    dropped.
+  - `relations` may be a single name; `where` may be a list of conditions.
+  - JS: the options object passed in is copied, not changed.
+  - Dart: a `DateTime` value is sent as an ISO 8601 UTC string (it threw);
+    `toQueryParameters()` encodes lists and maps as JSON.
+
+### Changed
+
+- JS client: `where('status', undefined)` adds no condition (it sent an empty one,
+  which the server ignores, so the result is the same). Documented as the way to write
+  an optional filter; use `null` to match empty values.
+
+### Upgrading
+
+- If you set a global `maxPerPage`, requests above it are now refused with `400`. Check
+  that no screen asks for more rows than your limit.
+- If you use `dto.create` / `dto.update` without a global `ValidationPipe`, bodies that
+  break the DTO's rules are now refused with `400`.
+- The Swagger document shows a maximum for `take` only when the controller sets
+  `maxPerPage` itself.
+
 ## [2.6.0] — 2027-01-01
 
 See [Upgrading to 2.6](./MIGRATION.md#upgrading-to-26-query-fixes) for the results that change.

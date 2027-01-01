@@ -587,7 +587,7 @@ Full list:
 })
 ```
 
-This wires up class-validator / class-transformer for the request body and uses the DTO classes for Swagger request models. If you need different rules for create vs update, use class-validator validation groups — the enum `CrudValidationGroupsEnum` (`CREATE`, `UPDATE`) is exported for this.
+This wires up class-validator / class-transformer for the request body and uses the DTO classes for Swagger request models. A DTO is validated as written, with or without a global `ValidationPipe` in your app. If one class must serve both create and update, use class-validator validation groups — the enum `CrudValidationGroupsEnum` (`CREATE`, `UPDATE`) is exported for this; in a class that uses groups, a rule for both actions needs `always: true` (class-validator's rule).
 
 ---
 

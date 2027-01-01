@@ -1,12 +1,11 @@
 import { ValidationPipe, ValidationPipeOptions } from '@nestjs/common';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayNotEmpty, IsNotEmpty, IsArray, IsBoolean, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, IsNotEmpty, IsArray, IsBoolean, IsNumber, IsOptional, IsString, Min, ValidateNested, getMetadataStorage as getValidationMetadataStorage } from 'class-validator';
 import { isNil, uniq } from 'lodash';
 import { getMetadataArgsStorage } from 'typeorm';
 
 import { CrudOptions, CrudValidationGroupsEnum } from '../interface/crud';
-import { resolveMaxPerPage } from '../helper/pagination-limit';
 import { isFalse } from '../utils';
 import { WhereOptions } from '../types';
 import { getHiddenFields } from '../decorator/crud-hidden.decorator';
@@ -108,11 +107,33 @@ class ManyConditionDto {
 
 export class Validation {
 
-    static getValidationPipe(options: ValidationPipeOptions = {}, group?: CrudValidationGroupsEnum): ValidationPipe {
+    /**
+     * The body pipe of a generated write route.
+     *
+     * Without a custom DTO the body is the entity, and the `create` / `update`
+     * validation group selects which of its rules apply. A custom DTO (`dto.create` /
+     * `dto.update`) is already specific to its action, so it is validated as written:
+     * passing a group would make class-validator skip every rule that has no group,
+     * which is how DTOs are normally written. A DTO that does use groups keeps the
+     * group behaviour (rules without a group then need `always: true`).
+     */
+    static getValidationPipe(options: ValidationPipeOptions = {}, group?: CrudValidationGroupsEnum, dto?: any): ValidationPipe {
+        const grouped = !dto || Validation.usesGroups(dto);
         return new ValidationPipe({
             ...options,
-            groups: group ? [group] : undefined,
+            groups: group && grouped ? [group] : undefined,
         });
+    }
+
+    /** Whether any validation rule declared on `dto` (or a class it extends) names a group. */
+    private static usesGroups(dto: any): boolean {
+        try {
+            return getValidationMetadataStorage()
+                .getTargetValidationMetadatas(dto, '', false, false)
+                .some((rule: any) => Array.isArray(rule.groups) && rule.groups.length > 0);
+        } catch {
+            return true; // unknown class-validator internals: keep the previous behaviour
+        }
     }
 
     static createFindManyDto(options: Partial<CrudOptions>): any {
@@ -121,7 +142,11 @@ export class Validation {
         if (!isFalse(options.validation)) {
             // Resolve from @Crud / CrudConfigService, honouring both `maxPerPage`
             // and the legacy `maxPageSize`, so the Swagger @Max reflects the real cap.
-            const maxPerPage = resolveMaxPerPage(options);
+            // The limit is enforced per request by the service, because a global limit
+            // can be loaded after this class is built. Only a limit set on this
+            // controller is known now, so only that one is documented here.
+            const explicit = options.maxPerPage ?? (options as any).maxPageSize;
+            const ownMaxPerPage = typeof explicit === 'number' && explicit > 0 ? Math.floor(explicit) : undefined;
 
             // Build Swagger examples from the entity's real columns / relations so the
             // "Try it out" values match the entity. All examples are JSON STRINGS, so
@@ -205,15 +230,13 @@ export class Validation {
                     description: `Number of records to take (max \`maxPerPage\` from server config). ${docsLink('pagination')}`,
                     example: 10,
                     minimum: 1,
-                    maximum: maxPerPage,
-                    default: maxPerPage,
+                    ...(ownMaxPerPage ? { maximum: ownMaxPerPage, default: ownMaxPerPage } : {}),
                     type: Number
                 })
                 @IsOptional()
                 @Type(() => Number)
                 @IsNumber()
                 @Min(1)
-                @Max(maxPerPage)
                 take?: number;
 
                 @ApiPropertyOptional({
