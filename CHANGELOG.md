@@ -14,6 +14,19 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   code already worked there; the full suite passes on NestJS 10 with Swagger 7 and the
   smoke test with Swagger 8.
 
+### Changed
+
+- **One field resolver.** Every part of the package that needs to know what a field
+  path means (filter, order, select, join, aggregate, counts) now asks the same
+  function, instead of walking the entity metadata separately. No request changes its
+  result; the duplicated lookups that caused the 2.6.0 bugs are gone.
+- **Embedded columns** (`@Column(() => Address) address`) can be filtered, selected and
+  sorted by their path (`address.city`). Filtering already worked; select and order
+  built the wrong column.
+- `min` / `max` over a `money` column are returned as numbers, like other numeric
+  columns; over a `point` or `interval` column they are no longer converted.
+- The package no longer depends on `lodash` (it used three one-line functions).
+
 ### Tests
 
 - A CI job runs the full suite on the oldest supported stack (Node 20, NestJS 10,

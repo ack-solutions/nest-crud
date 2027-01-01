@@ -123,6 +123,12 @@ resolveField('owner.fullName') → {
 }
 ```
 
+**Implemented** (after 2.6.1) as `resolveField(metadata, path)` in
+`query-builder-helper.ts`, a pure function of TypeORM metadata; `valueType` is one of
+`text`, `number`, `boolean`, `date`, `other`, and `kind` has no separate "virtual"
+value (a custom field never reaches the resolver). It also understands embedded
+columns (`address.city`).
+
 It lives in `query-builder-helper.ts`. The seven methods listed in 2.1, the two numeric
 type lists, `toOneRelationColumn`, the per-aggregate resolver, `resolveSumColumns` and
 the counts `groupByKey` check all become calls to it and are then deleted. No old and

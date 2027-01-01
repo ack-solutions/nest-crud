@@ -2,11 +2,10 @@ import { ValidationPipe, ValidationPipeOptions } from '@nestjs/common';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayNotEmpty, IsNotEmpty, IsArray, IsBoolean, IsNumber, IsOptional, IsString, Min, ValidateNested, getMetadataStorage as getValidationMetadataStorage } from 'class-validator';
-import { isNil, uniq } from 'lodash';
 import { getMetadataArgsStorage } from 'typeorm';
 
 import { CrudOptions, CrudValidationGroupsEnum } from '../interface/crud';
-import { isFalse } from '../utils';
+import { isFalse, uniq } from '../utils';
 import { WhereOptions } from '../types';
 import { getHiddenFields } from '../decorator/crud-hidden.decorator';
 
@@ -361,7 +360,7 @@ export class Validation {
     static createBulkDto<T = any>(options: Partial<CrudOptions>): any {
         /* istanbul ignore else */
         if (!isFalse(options.validation)) {
-            const hasDto = !isNil(options.dto?.create);
+            const hasDto = options.dto?.create != null;
             const groups = !hasDto ? [CrudValidationGroupsEnum.CREATE] : undefined;
             const always = hasDto ? true : undefined;
             const Model = hasDto ? options.dto?.create : options.entity.type;
@@ -488,7 +487,7 @@ export class Validation {
     static updateBulkDto<T = any>(options: Partial<CrudOptions>): any {
         /* istanbul ignore else */
         if (!isFalse(options.validation)) {
-            const hasDto = !isNil(options.dto?.update);
+            const hasDto = options.dto?.update != null;
             const groups = !hasDto ? [CrudValidationGroupsEnum.UPDATE] : undefined;
             const always = hasDto ? true : undefined;
             const Base = hasDto ? options.dto?.update : options.entity.type;

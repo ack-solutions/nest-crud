@@ -5,7 +5,7 @@ import { CrudActionsEnum } from '../interface/crud';
 import { objKeys } from '../utils';
 
 
-const pluralize = require('pluralize');
+import pluralize from 'pluralize';
 
 /**
  * Swagger metadata keys used by the CRUD factory.

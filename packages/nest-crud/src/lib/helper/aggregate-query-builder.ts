@@ -235,23 +235,18 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
      * column for the row; otherwise null. Hidden relations/columns are refused.
      */
     private toOneRelationColumn(helper: QueryBuilderHelper<T>, key: string): string | null {
-        const parts = key.split('.');
-        if (parts.length !== 2 || helper.isHiddenField(key)) {
+        const field = helper.resolve(key);
+        const relation = field.relations[0];
+        if (
+            field.kind !== 'column' || field.hidden || field.relations.length !== 1 ||
+            !(relation.isManyToOne || relation.isOneToOneOwner) || field.column!.embeddedMetadata
+        ) {
             return null;
         }
-        const [relationName, column] = parts;
-        const relation = this.repository.metadata.relations.find((r) => r.propertyName === relationName);
-        if (!relation || !(relation.isManyToOne || relation.isOneToOneOwner)) {
-            return null;
-        }
-        const target = relation.inverseEntityMetadata.findColumnWithPropertyName(column);
-        if (!target || target.embeddedMetadata) {
-            return null;
-        }
-        const { table, alias, condition } = helper.correlation(relationName);
+        const { table, alias, condition } = helper.correlation(relation.propertyName);
         const quote = helper.getIdentifierQuote();
         const q = (id: string) => `${quote}${id}${quote}`;
-        return `SELECT ${q(alias)}.${q(target.databaseName)} FROM ${q(table)} ${q(alias)} WHERE ${condition}`;
+        return `SELECT ${q(alias)}.${q(field.column!.databaseName)} FROM ${q(table)} ${q(alias)} WHERE ${condition}`;
     }
 
     /**
@@ -266,23 +261,19 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         compiled: { as: string; alias: string; relationPath: string },
         where: WhereOptions,
     ): { query: string; params: Record<string, any> } {
-        const relation = this.repository.metadata.relations.find((r) => r.propertyName === compiled.relationPath);
-        const childMeta = relation?.inverseEntityMetadata;
-        const hidden = helper.relationHiddenFields(compiled.relationPath);
         const quote = helper.getIdentifierQuote();
 
+        // Keys are columns of the related entity, resolved like any other field; the
+        // SQL uses the subquery's own alias for that entity.
         const resolver: LhsResolver = (key) => {
-            if (hidden.has(key)) {
-                return { expr: '', allowed: false };
-            }
-            const col = childMeta?.columns.find((c) => c.propertyName === key || c.propertyPath === key);
-            if (!col) {
+            const field = helper.resolve(`${compiled.relationPath}.${key}`);
+            if (field.kind !== 'column' || field.hidden || field.relations.length !== 1) {
                 return { expr: '', allowed: false };
             }
             return {
-                expr: `${quote}${compiled.alias}${quote}.${quote}${col.databaseName}${quote}`,
+                expr: `${quote}${compiled.alias}${quote}.${quote}${field.column!.databaseName}${quote}`,
                 allowed: true,
-                text: QueryBuilderHelper.isTextColumn(col),
+                text: field.valueType === 'text',
             };
         };
 

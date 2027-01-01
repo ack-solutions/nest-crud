@@ -76,10 +76,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
         }
 
 
-        const cleanFields = Array.from(this.helper.selectedFields).map((fieldName) => {
-            return this.helper.cleanFieldName(fieldName);
-        });
-        this.builder.select(cleanFields);
+        this.builder.select(Array.from(this.helper.selectedFields));
 
         return this.builder;
     }
@@ -94,7 +91,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
         if (!select || select.length === 0) {
             // Default projection excludes hidden columns.
             this.helper.visibleColumns.forEach(col => {
-                this.helper.selectedFields.add(this.helper.getFieldWithAlias(col));
+                this.helper.selectedFields.add(this.helper.propertyPath(col));
             })
             return;
         }
@@ -113,7 +110,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
             if (!this.helper.isAllowedField(field)) {
                 throw new BadRequestException(`Invalid select field: '${field}'`);
             }
-            this.helper.selectedFields.add(this.helper.getFieldWithAlias(field));
+            this.helper.selectedFields.add(this.helper.propertyPath(field));
         }
     }
 
@@ -201,8 +198,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
             }
             if (hasDot || isColumn) {
                 // Relation path (e.g. "profile.name") – use alias and preserve quotes for DB
-                const field = this.helper.getFieldWithAlias(key);
-                orderByExpression = this.helper.cleanFieldName(field);
+                orderByExpression = this.helper.propertyPath(key);
             }  else {
                 // Virtual/computed alias (e.g. relation count "emailCount") – quote identifier only
                 // so PostgreSQL preserves case (SELECT ... AS "emailCount" requires ORDER BY "emailCount")
