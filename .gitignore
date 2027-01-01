@@ -4,5 +4,6 @@ dist
 *.tsbuildinfo
 .DS_Store
 coverage
+smoke-out
 docs/.vitepress/cache
 docs/.vitepress/dist

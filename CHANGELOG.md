@@ -65,9 +65,17 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   every interface on a random port, and another local program listening on that port
   number on `127.0.0.1` answered instead. Test apps now listen on `127.0.0.1`.
   Test timeouts are 20 s (unit) and 30 s (end-to-end) so a busy machine doesn't fail them.
+- `pnpm -C packages/nest-crud smoke`: boots a real app from the built package in plain
+  Node, builds its Swagger document and calls every kind of route. It caught a Swagger
+  failure in this release's bulk-update change before it shipped.
 
 ### Added
 
+- **NestJS 12, TypeORM 1.x and class-validator 0.15 are supported** (peer ranges
+  widened; NestJS 10 / 11 and TypeORM 0.3 keep working). Checked on every change by a
+  CI job that installs the newest versions and runs a smoke test of the built package
+  on SQLite, PostgreSQL and MySQL; the full test suite also passes on TypeORM 1.1.
+  NestJS 12 needs Node 20.19+.
 - `messages.notFound` — set the text of every 404 (per app, like the other messages).
 
 ## [2.5.2] — 2026-10-20

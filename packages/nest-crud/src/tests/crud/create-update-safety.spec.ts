@@ -88,7 +88,7 @@ describe('create always inserts; update hooks know their row; reorder is scoped'
                 posts: [{ id: post.id, title: 'stolen' }],
             } as any);
 
-            const original = await posts.findOne({ where: { id: post.id }, relations: ['user'] });
+            const original = await posts.findOne({ where: { id: post.id }, relations: { user: true } });
             expect(original!.title).toBe('orig');
             expect(original!.user.id).toBe(a.id); // not re-parented
             const theirs = await posts.find({ where: { user: { id: created.id } } });
@@ -105,7 +105,7 @@ describe('create always inserts; update hooks know their row; reorder is scoped'
                 posts: [{ title: 't', comments: [{ id: comment.id, content: 'stolen' }] }],
             } as any);
 
-            const original = await comments.findOne({ where: { id: comment.id }, relations: ['post'] });
+            const original = await comments.findOne({ where: { id: comment.id }, relations: { post: true } });
             expect(original!.content).toBe('orig');
             expect(original!.post.id).toBe(post.id);
         });
@@ -113,13 +113,13 @@ describe('create always inserts; update hooks know their row; reorder is scoped'
         it('an inverse one-to-one child sent with an id is not taken over', async () => {
             const profile = (await profiles.save(profiles.create({ user: a } as any))) as unknown as Profile;
             await new CrudService<User>(users).create({ name: 'N', profile: { id: profile.id } } as any);
-            const original = await profiles.findOne({ where: { id: profile.id }, relations: ['user'] });
+            const original = await profiles.findOne({ where: { id: profile.id }, relations: { user: true } });
             expect(original!.user.id).toBe(a.id);
         });
 
         it('references keep their ids (a many-to-one object links to the existing row)', async () => {
             const created = await new CrudService<Post>(posts).create({ title: 'linked', user: { id: a.id } } as any);
-            const reloaded = await posts.findOne({ where: { id: created.id }, relations: ['user'] });
+            const reloaded = await posts.findOne({ where: { id: created.id }, relations: { user: true } });
             expect(reloaded!.user.id).toBe(a.id);
             expect(await users.count()).toBe(2); // no stray user created
         });

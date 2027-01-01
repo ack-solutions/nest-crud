@@ -17,7 +17,7 @@ export class UserService extends CrudService<User> {
   async findActiveUsers(): Promise<User[]> {
     return this.repository.find({
       where: { isActive: true },
-      relations: ['posts'],
+      relations: { posts: true },
     });
   }
 

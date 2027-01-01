@@ -88,7 +88,7 @@ usually means a version skew. See [Packages & links](./packages.md).
 
 ## Peer dependency warnings on install
 
-The package peer-depends on NestJS 10/11, TypeORM 0.3, `class-validator`,
+The package peer-depends on NestJS 10/11/12, TypeORM 0.3 or 1.x, `class-validator`,
 `class-transformer`, and `@nestjs/swagger`. Install versions that match your app.
 
 ## Soft-delete routes don't exist

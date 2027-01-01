@@ -17,14 +17,14 @@ export class PostService extends CrudService<Post> {
   async findPublishedPosts(): Promise<Post[]> {
     return this.repository.find({
       where: { status: 'published' },
-      relations: ['author'],
+      relations: { author: true },
     });
   }
 
   async findByAuthor(authorId: string): Promise<Post[]> {
     return this.repository.find({
       where: { authorId },
-      relations: ['author'],
+      relations: { author: true },
     });
   }
 

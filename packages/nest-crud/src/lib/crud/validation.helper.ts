@@ -474,23 +474,28 @@ export class Validation {
             // rows by `item.id`, but an update DTO usually has no `id` (the single
             // route takes it from the address), so a `whitelist` pipe stripped or
             // refused it and nothing could be updated.
-            const primaryKey: string = (() => {
+            const primary = (() => {
                 try {
                     const columns = getMetadataArgsStorage().columns.filter((c) => c.options?.primary);
                     for (let t: any = options.entity; t && t !== Function.prototype; t = Object.getPrototypeOf(t)) {
                         const found = columns.find((c) => c.target === t);
-                        if (found) return found.propertyName;
+                        if (found) return found;
                     }
                 } catch { /* fall through */ }
-                return 'id';
+                return undefined;
             })();
+            const primaryKey: string = primary?.propertyName ?? 'id';
+            // Swagger needs an explicit type: the property is added at run time, so
+            // there is no design-time type to read (and a missing one breaks the document).
+            const idType = primary?.options?.type;
+            const numericId = idType === Number || (typeof idType === 'string' && /int|serial/i.test(idType));
             // Only when an update DTO is configured; without one the items stay untyped,
             // as before.
             let Model: any = Base;
             if (hasDto && typeof Base === 'function') {
                 class BulkItemImpl extends (Base as new () => any) {}
                 IsNotEmpty({ always: true })(BulkItemImpl.prototype, primaryKey);
-                ApiProperty({ description: 'Id of the record to update' })(BulkItemImpl.prototype, primaryKey);
+                ApiProperty({ type: numericId ? Number : String, description: 'Id of the record to update' })(BulkItemImpl.prototype, primaryKey);
                 Object.defineProperty(BulkItemImpl, 'name', {
                     writable: false,
                     value: `UpdateMany${options.entity.name}ItemDto`,

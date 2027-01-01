@@ -74,7 +74,7 @@ describe('related rows that are soft-deleted are skipped', () => {
     beforeEach(async () => {
         await ds.synchronize(true);
         await seedTestData(ds, users);
-        const jane = await users.findOne({ where: { name: 'Jane Smith' }, relations: ['posts'] });
+        const jane = await users.findOne({ where: { name: 'Jane Smith' }, relations: { posts: true } });
         janeId = jane!.id;
         await ds.getRepository(Post).softDelete(jane!.posts.map((p) => p.id)); // Jane's only post
     });
