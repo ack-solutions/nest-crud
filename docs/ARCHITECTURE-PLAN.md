@@ -136,7 +136,10 @@ new implementation side by side.
 
 ### 3.2 Values by column type
 
-Today the parser guesses from how a value looks (`"12"` → 12, `"true"` → true,
+**Implemented** (after 2.6.2) in `helper/field-value.ts`; the table in
+[Querying → Value types](./querying.md#value-types) is the current behaviour.
+
+Originally planned: today the parser guesses from how a value looks (`"12"` → 12, `"true"` → true,
 `"null"` → null) before anyone knows the column. Conversion moves to where the field is
 resolved:
 
@@ -359,6 +362,9 @@ Not planned: a raw-SQL custom filter, a query-strategy setting, per-feature plug
 |---|---|---|---|
 | 0 | Server answers 400 for an empty condition `{ "field": {} }`; client throws on `where(field, undefined)` | Server unchanged; the JS client adds no condition for `undefined` | `where('status', filter.status)` with an unset filter is how optional filters are written, and it works today because the server ignores the empty condition. A 400 would break those screens. A client filter is not a security boundary; the scope (3.4) is. |
 | 0 | B3: validate bulk items on every controller | Fixed only where a DTO is configured | Without a DTO the items would have to be typed as the entity. An app that runs a strict global pipe (`whitelist` + `forbidNonWhitelisted`) over an entity with no validators would then have every bulk request refused. Needs the Phase 2 handling of entity bodies. |
+| 2 | uuid treated as text | `uuid` is its own value type | PostgreSQL raises an error for any non-UUID text compared with a `uuid` column, so that case is a `400` there; on databases that store it as text the value is passed through, because such a column may hold other ids. The text `"null"` also has to mean "empty" for a uuid column, or `ownerId=null` in a query string would reach PostgreSQL as text. |
+| 2 | Numeric strings become numbers | A numeric string that a JavaScript number cannot hold exactly stays text | `bigint` and long decimals would be rounded; the database reads the text exactly. Verified with `9007199254740993` on all three databases. |
+| 2 | Conversion for every operator | Not for `$like`-style patterns or custom operators | A pattern is text whatever the column is; a custom operator defines its own value shape. |
 | 1 | Test NestJS 10 | Also fixed the `@nestjs/swagger` peer range | There is no Swagger 10; NestJS 10 uses Swagger 7 / 8, so the declared range never matched a NestJS 10 install. Found by setting up the oldest-stack job. |
 | 1 | Full Jest suite on NestJS 12 | Moved to Phase 2 | Tried two ways. Compiling NestJS's ES modules to CommonJS inside Jest fails on its use of `import.meta`. Jest's native ES-module mode does load NestJS 12; the suite then stops on two CommonJS habits in our own source (named imports from `lodash`, `require('pluralize')`). `lodash` is used for three one-line functions, so Phase 2 removes the dependency and replaces the `require`, after which the latest-stack job can run the full suite. |
 | 1 | A Swagger document snapshot | Not added | The oldest and latest stacks run different Swagger majors, which produce different documents. The smoke test builds the document on each stack instead. |

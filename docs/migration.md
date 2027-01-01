@@ -106,6 +106,24 @@ Entities whose primary key the client supplies (a non-generated `@PrimaryColumn`
 keep it; for those, `create` still behaves as before. Details:
 [What the write hooks receive](./lifecycle-hooks#what-the-write-hooks-receive).
 
+## Upgrading to 2.7 (values by column type)
+
+Filter values are now converted by the column's type instead of by how they look. For
+requests that send sensible values nothing changes. These do:
+
+| Request | Before | 2.7 |
+|---|---|---|
+| `{ "code": "true" }` / `{ "code": "null" }` on a **text** column | compared with the boolean `true` / treated as "is empty" | the words `true` / `null` |
+| `{ "qty": "abc" }` on a number column | database error (`500`) on PostgreSQL, no match elsewhere | `400` |
+| `{ "active": "maybe" }` on a boolean column | database error or no match | `400` |
+| `{ "createdAt": { "$gte": "soon" } }` | database error or no match | `400` |
+| `{ "ownerId": "abc" }` on a PostgreSQL `uuid` column | database error (`500`) | `400` |
+| `{ "code": { "$eq": { "a": 1 } } }` on a text column | database error (`500`) | `400` |
+| a bigint compared with a long digit string | rounded to a JavaScript number | exact |
+
+If a screen sends the text `"null"` to mean "empty" for a **text** column, send a real
+`null` (JSON) or `{ "$isNull": true }` instead.
+
 ## Upgrading to 2.6 (query fixes)
 
 No code changes are needed. These results change, all towards what the request says:

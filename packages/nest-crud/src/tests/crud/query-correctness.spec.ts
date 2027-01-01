@@ -105,8 +105,9 @@ describe.each(targets)('query correctness (%s)', (_name, connection) => {
             expect(await codes({ where: { code: '007' } })).toEqual(['007']);
             expect(await codes({ where: { code: { $in: ['007'] } } })).toEqual(['007']);
             expect(await codes({ where: { code: { $startsWith: '01' } } })).toEqual(['0123456789']);
-            const parsed = RequestQueryParser.parse({ where: '{"a":"12","b":"1.5","c":"007","d":"12345678901234567890","e":"1.50"}' });
-            expect(parsed.where).toEqual({ a: 12, b: 1.5, c: '007', d: '12345678901234567890', e: '1.50' });
+            // The parser leaves filter values as they arrive; they are converted by column type.
+            const parsed = RequestQueryParser.parse({ where: '{"a":"12","c":"007","d":"12345678901234567890","t":"true","n":"null"}' });
+            expect(parsed.where).toEqual({ a: '12', c: '007', d: '12345678901234567890', t: 'true', n: 'null' });
         });
 
         it('a text column is compared as text (MySQL would match 007 for 7)', async () => {

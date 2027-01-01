@@ -6,7 +6,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for the results that change.
+
 ### Changed
+
+- **Filter values are converted by the column's type**, not by how they look. Text
+  columns keep text (`"12"`, `"true"`, `"null"` are those words), number / boolean /
+  date columns accept the usual spellings, and a value the column cannot hold is a
+  `400` naming the field instead of a database error. Long digit strings for `bigint`
+  / decimal columns keep every digit. The same rules apply to relation columns,
+  `having`, and per-aggregate filters. See [Value types](./docs/querying.md#value-types).
 
 - **One field resolver.** Every part of the package that needs to know what a field
   path means (filter, order, select, join, aggregate, counts) now asks the same

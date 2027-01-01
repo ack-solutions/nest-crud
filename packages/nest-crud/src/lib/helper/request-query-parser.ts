@@ -51,7 +51,7 @@ export class RequestQueryParser {
 
         // Handle JSON-serialized parameters with security validation
         if (parsedQuery.where !== undefined) {
-            const whereClause = this.parseJSON(parsedQuery.where);
+            const whereClause = this.parseJSON(parsedQuery.where, true);
             options.where = whereClause;
             delete parsedQuery.where;
         }
@@ -73,7 +73,7 @@ export class RequestQueryParser {
             delete parsedQuery.aggregates;
         }
         if (parsedQuery.having !== undefined) {
-            options.having = this.parseJSON(parsedQuery.having);
+            options.having = this.parseJSON(parsedQuery.having, true);
             delete parsedQuery.having;
         }
 
@@ -81,22 +81,25 @@ export class RequestQueryParser {
     }
 
     /**
-     * Parse JSON values from query parameters
+     * Parse a parameter that may arrive as a JSON string or as nested bracket keys.
+     *
+     * Values inside a filter (`where`, `having`, and any nested `where`) are left as
+     * they arrive: they are converted later, by the type of the column they are
+     * compared with (see field-value.ts). Elsewhere (`distinct: "true"`, …) the usual
+     * tokens are read: `true` / `false` / `null` and whole numbers.
      */
-    private static parseJSON(value: any): any {
+    private static parseJSON(value: any, filter = false): any {
+        let parsed = value;
         if (typeof value === 'string') {
             try {
-                return this.convertObjectValues(JSON.parse(value));
+                parsed = JSON.parse(value);
             } catch (error) {
                 throw new BadRequestException(error, 'Invalid JSON value');
             }
         }
-        return this.convertObjectValues(value);
+        return filter ? parsed : this.convertObjectValues(parsed);
     }
 
-    /**
-     * Recursively convert object values to appropriate types
-     */
     private static convertObjectValues(obj: any): any {
         if (Array.isArray(obj)) {
             return obj.map(item => this.convertObjectValues(item));
@@ -105,32 +108,22 @@ export class RequestQueryParser {
         if (typeof obj === 'object' && obj !== null) {
             const converted: any = {};
             for (const [key, value] of Object.entries(obj)) {
-                converted[key] = this.convertObjectValues(value);
+                converted[key] = key === 'where' ? value : this.convertObjectValues(value);
             }
             return converted;
         }
 
-        // Convert string values to appropriate types
         if (typeof obj === 'string') {
-            if (
-                obj === 'null' || obj === 'undefined' || obj === 'NaN' ||
-                obj === 'NULL' || obj === 'UNDEFINED' || obj === 'NAN'
-            ) {
-                return null;
-            }
-
-            // Handle boolean strings
-            if (obj === 'true' || obj === 'TRUE') return true;
-            if (obj === 'false' || obj === 'FALSE') return false;
-
-            // Numeric strings become numbers only when nothing is lost: '007', a phone
-            // number with a leading zero or a 20-digit code stay strings.
+            const text = obj.toLowerCase();
+            if (text === 'null' || text === 'undefined' || text === 'nan') return null;
+            if (text === 'true') return true;
+            if (text === 'false') return false;
+            // Only when nothing is lost: '007' or a 20-digit code stays text.
             if (/^\d+$/.test(obj) || /^\d*\.\d+$/.test(obj)) {
                 const num = Number(obj);
                 return String(num) === obj ? num : obj;
             }
         }
-
 
         return obj;
     }

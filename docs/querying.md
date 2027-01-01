@@ -89,6 +89,24 @@ the full form is `{ "field": { "$operator": value } }`.
 A plain `null` (or `{ "$eq": null }`) means `IS NULL`, `{ "$ne": null }` means
 `IS NOT NULL`, and an array as the value means `IN`: `{ "status": ["a", "b"] }`.
 
+### Value types
+
+A value is converted by the type of the column it is compared with, so it does not
+matter whether it arrives as JSON or as text in a query string:
+
+| Column type | Accepted | Anything else |
+|---|---|---|
+| text | any text; a number is compared as text (`"12"` never matches `"012"`) | a structure → `400` |
+| number | a number or numeric text (`"12"`, `"9.50"`); long digit strings keep every digit | `400` |
+| boolean | `true` / `false`, `"true"` / `"false"`, `1` / `0` | `400` |
+| date | an ISO 8601 string or a timestamp number | `400` |
+| uuid | a UUID | `400` on PostgreSQL; no match on databases that store it as text |
+| json, arrays, others | passed to the database as given | — |
+
+`null` always means "is empty". The text `"null"` also means empty on a non-text column
+(a bracket-style query string has no other way to write it); on a text column it is the
+word `null`. `$like`-style patterns are text on any column.
+
 To filter or sort on a relation's column (`"owner.name"`), the relation must be in
 `relations`; otherwise the request is a `400` that names the relation to add.
 
