@@ -1,7 +1,7 @@
 import { ValidationPipe, ValidationPipeOptions } from '@nestjs/common';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayNotEmpty, IsArray, IsBoolean, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, IsNotEmpty, IsArray, IsBoolean, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
 import { isNil, uniq } from 'lodash';
 import { getMetadataArgsStorage } from 'typeorm';
 
@@ -468,7 +468,35 @@ export class Validation {
             const hasDto = !isNil(options.dto?.update);
             const groups = !hasDto ? [CrudValidationGroupsEnum.UPDATE] : undefined;
             const always = hasDto ? true : undefined;
-            const Model = hasDto ? options.dto?.update : options.entity.type;
+            const Base = hasDto ? options.dto?.update : options.entity.type;
+
+            // Each item is the update DTO **plus a required id**: bulk update finds its
+            // rows by `item.id`, but an update DTO usually has no `id` (the single
+            // route takes it from the address), so a `whitelist` pipe stripped or
+            // refused it and nothing could be updated.
+            const primaryKey: string = (() => {
+                try {
+                    const columns = getMetadataArgsStorage().columns.filter((c) => c.options?.primary);
+                    for (let t: any = options.entity; t && t !== Function.prototype; t = Object.getPrototypeOf(t)) {
+                        const found = columns.find((c) => c.target === t);
+                        if (found) return found.propertyName;
+                    }
+                } catch { /* fall through */ }
+                return 'id';
+            })();
+            // Only when an update DTO is configured; without one the items stay untyped,
+            // as before.
+            let Model: any = Base;
+            if (hasDto && typeof Base === 'function') {
+                class BulkItemImpl extends (Base as new () => any) {}
+                IsNotEmpty({ always: true })(BulkItemImpl.prototype, primaryKey);
+                ApiProperty({ description: 'Id of the record to update' })(BulkItemImpl.prototype, primaryKey);
+                Object.defineProperty(BulkItemImpl, 'name', {
+                    writable: false,
+                    value: `UpdateMany${options.entity.name}ItemDto`,
+                });
+                Model = BulkItemImpl;
+            }
 
             class BulkDtoImpl {
 

@@ -43,6 +43,14 @@ export class CrudService<T extends BaseEntity> {
     }
 
     /**
+     * The 404 for a row that isn't found. Never carries the search criteria (they can
+     * include conditions a scope hook added); set `messages.notFound` to change the text.
+     */
+    protected notFound(fallback: string): NotFoundException {
+        return new NotFoundException(this.msg('notFound', fallback));
+    }
+
+    /**
      * Hook that runs before `create()` and `update()` persist data.
      *
      * Use this to:
@@ -569,6 +577,7 @@ export class CrudService<T extends BaseEntity> {
 
         let builder = queryBuilder.build(parsedOptions);
         builder = await this.beforeFindMany(builder, query);
+        queryBuilder.assertOrderKeys(builder);
         const [items, total] = await builder.getManyAndCount();
 
         return {
@@ -604,6 +613,7 @@ export class CrudService<T extends BaseEntity> {
 
         let builder = queryBuilder.build(parsedOptions);
         builder = await this.beforeFindMany(builder, query);
+        queryBuilder.assertOrderKeys(builder);
         return builder.getMany();
     }
 
@@ -664,6 +674,7 @@ export class CrudService<T extends BaseEntity> {
         let queryBuilder = this.createFindQueryBuilder();
         let query = queryBuilder.build(parsedOptions);
         query = await this.beforeCounts(query);
+        queryBuilder.assertOrderKeys(query);
 
         let result: ICountsResult = {
             total: 0,
@@ -786,10 +797,11 @@ export class CrudService<T extends BaseEntity> {
         });
 
         builder = await this.beforeFindOne(builder, { id, ...query });
+        queryBuilder.assertOrderKeys(builder);
 
         const results = await builder.getOne();
         if (!results) {
-            throw new NotFoundException(`${this.repository.metadata.name} not found`);
+            throw this.notFound(`${this.repository.metadata.name} not found`);
         }
         return results;
     }
@@ -815,7 +827,7 @@ export class CrudService<T extends BaseEntity> {
         const where = await this.resolveMutateWhere(criteria, CrudActionsEnum.UPDATE);
         const oldData = await this.repository.findOne({ where });
         if (!oldData) {
-            throw new NotFoundException(`${this.repository.metadata.name} not found`);
+            throw this.notFound(`${this.repository.metadata.name} not found`);
         }
         data = this.prepareUpdateData(data ?? {}, oldData);
         const context: CrudSaveContext<T> = { action: CrudActionsEnum.UPDATE, oldData };
@@ -842,7 +854,7 @@ export class CrudService<T extends BaseEntity> {
      * - Output: array of updated entities (only those found + updated)
      *
      * Notes:
-     * - Items without `id` are skipped.
+     * - Items without `id` are skipped (over HTTP with an update DTO they are a `400`).
      * - Missing records are skipped (no error).
      * - Hooks `beforeSave/beforeUpdate` and `afterSave/afterUpdate` run per item.
      */
@@ -918,7 +930,7 @@ export class CrudService<T extends BaseEntity> {
 
         const oldData = await this.repository.findOne({ where });
         if (!oldData) {
-            throw new NotFoundException(`${this.repository.metadata.name} with criteria ${JSON.stringify(where)} not found`);
+            throw this.notFound('Record not found');
         }
 
         await this.beforeDelete(oldData);
@@ -995,7 +1007,7 @@ export class CrudService<T extends BaseEntity> {
         });
 
         if (!oldData) {
-            throw new NotFoundException(`${this.repository.metadata.name} with criteria ${JSON.stringify(where)} not found`);
+            throw this.notFound('Record not found');
         }
 
         await this.beforeDeleteFromTrash(oldData);
@@ -1055,7 +1067,7 @@ export class CrudService<T extends BaseEntity> {
             withDeleted: true,
         });
         if (!oldData) {
-            throw new NotFoundException(`${this.repository.metadata.name} with criteria ${JSON.stringify(where)} not found`);
+            throw this.notFound('Record not found');
         }
 
         await this.beforeRestore(oldData);
@@ -1191,7 +1203,7 @@ export class CrudService<T extends BaseEntity> {
     /** `404` when a by-id criteria carries an id that can't match (see `isValidId`). */
     private assertFindableId(criteria: ID | FindOptionsWhere<T>): void {
         if ((typeof criteria === 'string' || typeof criteria === 'number') && !this.isValidId(criteria)) {
-            throw new NotFoundException(`${this.repository.metadata.name} not found`);
+            throw this.notFound(`${this.repository.metadata.name} not found`);
         }
     }
 

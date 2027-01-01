@@ -4,6 +4,29 @@ All notable changes to `@ackplus/nest-crud` and `@ackplus/nest-crud-request` are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Bulk update works with a `whitelist` validation pipe** (#28). `PUT /bulk` finds
+  each row by `item.id`, but items were validated with the update DTO, which normally
+  has no `id`: with `forbidNonWhitelisted` every request was refused
+  (`bulk.0.property id should not exist`), and with `whitelist` alone the id was
+  stripped and the request answered 200 having changed nothing. Items are now
+  validated with the update DTO **plus a required id**; an item without one is a `400`.
+  Controllers without an update DTO are unchanged.
+- **Mistakes in `relations` / `order` answer `400`, not `500`** (#30): an unknown
+  relation (top level or nested), an unknown order field, and ordering by a relation
+  column whose relation isn't loaded (the message says which relation to add).
+  Ordering by a column or select a read hook adds still works.
+- **404 messages no longer expose the query** (#29). `delete`, `restore` and
+  `deleteFromTrash` answered `<Entity> with criteria {…} not found`, which included
+  conditions a scope hook had added. They now answer `Record not found`.
+
+### Added
+
+- `messages.notFound` — set the text of every 404 (per app, like the other messages).
+
 ## [2.5.2] — 2026-10-20
 
 Sums on the counts route and a soft-delete fix. All packages release together at

@@ -108,7 +108,7 @@ export class JoinQueryBuilder<T extends ObjectLiteral> {
             // Simple relation: profile
             const allowedRelation = this.helper.getRelationMetadata(name);
             if (!allowedRelation) {
-                throw new Error(`Relation '${name}' not found`);
+                throw new BadRequestException(`Invalid relation: '${name}'`);
             }
 
             const relationType = options.joinType === 'inner' ? 'innerJoin' : 'leftJoin';
@@ -143,6 +143,11 @@ export class JoinQueryBuilder<T extends ObjectLiteral> {
             const relationName = segments[segments.length - 1]; // Last segment (addresses, country)
             const parentAlias = segments.slice(0, -1).join('_'); // Parent alias (profile, profile_addresses)
             const currentAlias = name.replace(/\./g, '_'); // Current alias (profile_addresses, profile_addresses_country)
+
+            // An unknown nested relation is a mistake in the request, not a server error.
+            if (!this.helper.getRelationMetadata(name)) {
+                throw new BadRequestException(`Invalid relation: '${name}'`);
+            }
 
             const relationType = options.joinType === 'inner' ? 'innerJoin' : 'leftJoin';
 

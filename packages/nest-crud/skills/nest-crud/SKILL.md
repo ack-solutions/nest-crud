@@ -147,6 +147,7 @@ export abstract class TenantCrudService<T extends BaseEntity> extends CrudServic
 | Scope added in a read hook has no effect | The hook didn't return the query builder |
 | Bulk update hangs or hook sees old values | Hook used `this.repository` inside the bulk transaction; use `ctx.manager` |
 | Bulk request with hundreds of items accepted | No cap by default; set `maxBulkSize` |
+| `400 Cannot order by 'x.y': add 'x' to relations` | Sorting on a relation column needs that relation in `relations` |
 | Reorder fails with "column does not exist" | Set `protected reorderColumn = 'sortOrder'` on the service |
 | Global `maxPageSize` not applied | Use `NestCrudModule.forRoot({ maxPageSize })` |
 | Import error from `@ackplus/nest-crud/dist/...` | Import only from the package root |
