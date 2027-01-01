@@ -98,8 +98,8 @@ Client SDKs (all confirmed by running the builders):
   joined alias). Apps may rely on it.
 - **Test coverage** is 91.6 % of statements and 77.7 % of branches. The weak spots are
   `where-operators.ts` (64 % / 58 %) and `aggregate-query-builder.ts` (74 % of branches).
-- **Jest cannot load NestJS 12** (ES modules). NestJS 12 is covered by a 20-check smoke
-  test only.
+- **NestJS 12 ships ES modules.** Jest loads it only in its ES-module mode; the
+  latest-stack CI job runs the full suite that way (since the step after 2.6.2).
 
 ## 3. Design
 
@@ -298,7 +298,7 @@ CI does not run every combination. Three jobs cover the edges:
 |---|---|---|
 | oldest (exists) | Node 20, NestJS 10, Swagger 7, TypeORM 0.3.21, class-validator 0.14.1 | full suite and smoke, three databases |
 | locked (today's `test`) | Node 20, NestJS 11, TypeORM 0.3.x | full suite, e2e, smoke |
-| latest (exists) | Node 22, NestJS 12, TypeORM 1.x, class-validator 0.15 | smoke on three databases; full suite once the test runner can load NestJS 12 |
+| latest (exists) | Node 22, NestJS 12, TypeORM 1.x, class-validator 0.15 | full suite (Jest ES-module mode) and smoke, three databases |
 
 Other TypeORM databases (MariaDB, MSSQL, Oracle, CockroachDB) are "may work, not tested".
 

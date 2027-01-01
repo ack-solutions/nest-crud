@@ -1,3 +1,8 @@
+## 2.6.2
+
+- Version aligned with the `@ackplus/nest-crud` 2.6.2 release (a dependency-range fix on
+  the server package). No changes to the Dart query builder.
+
 ## 2.6.1
 
 - `mergeOptions` keeps what `where` / `addRelation` / `having` built and merges into it.

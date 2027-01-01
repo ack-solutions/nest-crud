@@ -1,4 +1,4 @@
-import { Entity, Column, ManyToOne } from 'typeorm';
+import { Entity, Column, ManyToOne, type Relation } from 'typeorm';
 
 import { Post } from './post-test.entity';
 import { User } from './user-test.entity';
@@ -15,9 +15,9 @@ export class Comment extends BaseEntity {
     rating: number;
 
     @ManyToOne(() => Post, post => post.comments)
-    post: Post;
+    post: Relation<Post>;
 
     @ManyToOne(() => User)
-    author: User;
+    author: Relation<User>;
 
 }

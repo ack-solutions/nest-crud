@@ -6,14 +6,6 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Fixed
-
-- **NestJS 10 apps can install the package without a peer-dependency conflict.** The
-  declared range for `@nestjs/swagger` was `^10 || ^11 || ^12`, but there is no Swagger
-  10: NestJS 10 uses Swagger 7 or 8. The range is now `^7.1 || ^8 || ^11 || ^12`. The
-  code already worked there; the full suite passes on NestJS 10 with Swagger 7 and the
-  smoke test with Swagger 8.
-
 ### Changed
 
 - **One field resolver.** Every part of the package that needs to know what a field
@@ -26,6 +18,26 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - `min` / `max` over a `money` column are returned as numbers, like other numeric
   columns; over a `point` or `interval` column they are no longer converted.
 - The package no longer depends on `lodash` (it used three one-line functions).
+
+### Tests
+
+- The full suite runs on NestJS 12 / TypeORM 1.x / class-validator 0.15 in CI (it was a
+  smoke test only). NestJS 12 ships ES modules, so that job runs Jest in its ES-module
+  mode (`pnpm -C packages/nest-crud test:esm`). Test entities use TypeORM's
+  `Relation<T>` type, which is what entities with circular relations need under ES
+  modules.
+
+## [2.6.2] — 2027-01-01
+
+The same code as 2.6.1; only the declared dependency range changes.
+
+### Fixed
+
+- **NestJS 10 apps can install the package without a peer-dependency conflict.** The
+  declared range for `@nestjs/swagger` was `^10 || ^11 || ^12`, but there is no Swagger
+  10: NestJS 10 uses Swagger 7 or 8. The range is now `^7.1 || ^8 || ^11 || ^12`. The
+  code already worked there; the full suite passes on NestJS 10 with Swagger 7 and the
+  smoke test with Swagger 8.
 
 ### Tests
 

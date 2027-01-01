@@ -1,4 +1,4 @@
-import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn, type Relation } from 'typeorm';
 import { Profile } from './profile-test.entity';
 import { Country } from './country-test.entity';
 
@@ -30,9 +30,9 @@ export class ProfileAddress {
 
     @ManyToOne(() => Profile, profile => profile.addresses, { onDelete: 'CASCADE' })
     @JoinColumn()
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @ManyToOne(() => Country, country => country.addresses)
     @JoinColumn()
-    country: Country;
+    country: Relation<Country>;
 }

@@ -1,4 +1,4 @@
-import { Entity, Column, ManyToOne, OneToMany } from 'typeorm';
+import { Entity, Column, ManyToOne, OneToMany, type Relation } from 'typeorm';
 
 import { Comment } from './comment-test.entity';
 import { User } from './user-test.entity';
@@ -24,7 +24,7 @@ export class Post extends BaseEntity {
     tags: string[];
 
     @ManyToOne(() => User, user => user.posts)
-    user: User;
+    user: Relation<User>;
 
     @OneToMany(() => Comment, comment => comment.post, {
         cascade: true,
