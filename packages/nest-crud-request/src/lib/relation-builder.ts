@@ -7,7 +7,15 @@ export class RelationBuilder {
 
     constructor(relations?: RelationOptions | string) {
         if (relations) {
-            const relationOptions = typeof relations === 'string' ? JSON.parse(relations) : relations;
+            // A string is either JSON (the flat query form) or a single relation name.
+            let relationOptions: RelationOptions = relations as RelationOptions;
+            if (typeof relations === 'string') {
+                try {
+                    relationOptions = JSON.parse(relations);
+                } catch {
+                    relationOptions = relations;
+                }
+            }
             this.setRelations(relationOptions);
         }
     }
@@ -21,7 +29,7 @@ export class RelationBuilder {
             } else if (typeof relations === 'string') {
                 this.add(relations);
             } else {
-                this.relations = relations;
+                this.relations = { ...relations };
             }
         }
         return this;

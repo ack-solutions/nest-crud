@@ -1,3 +1,12 @@
+## 2.6.1
+
+- `mergeOptions` keeps what `where` / `addRelation` / `having` built and merges into it.
+- A string value that starts with `$` is a value unless it is a known operator name.
+- A `DateTime` value is sent as an ISO 8601 UTC string (it threw before).
+- A query saved with `toObject()` / `toJson()` loads again with `QueryBuilder(saved)`.
+- `relations` may be a single name; `where` may be a list of conditions.
+- `toQueryParameters()` encodes lists and maps as JSON.
+
 ## 2.6.0
 
 - Version aligned with the `@ackplus/nest-crud` 2.6.0 release. Server-side changes that

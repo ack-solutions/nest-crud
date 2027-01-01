@@ -14,7 +14,7 @@ import { Validation } from './validation.helper';
 import { CrudActionsEnum, CrudOptions, CrudRoutesOptions, CrudValidationGroupsEnum, RouteOptionsWithName } from '../interface/crud';
 import { ID } from '../interface/typeorm';
 import { CrudConfigService } from '../service/crud-config.service';
-import { assertBulkSize, resolveMaxPerPage } from '../helper/pagination-limit';
+import { assertBulkSize } from '../helper/pagination-limit';
 
 /**
  * Factory class responsible for creating and configuring CRUD routes dynamically.
@@ -163,8 +163,9 @@ export class CrudRoutesFactory {
             this.options.dto = {};
         }
 
-        // Server-only pagination (per-controller or global defaults)
-        this.options.maxPerPage = resolveMaxPerPage(this.options);
+        // `maxPerPage` is NOT resolved here: a global limit is usually loaded
+        // (NestCrudModule.forRoot / CrudConfigService.load) after this decorator has run,
+        // so it is read per request (see resolveMaxPerPage).
 
         // Store merged options in reflection metadata
         R.setCrudOptions(this.options, this.target);
@@ -621,7 +622,7 @@ export class CrudRoutesFactory {
                 // Request body with CREATE validation group
                 args = {
                     ...R.setBodyArg(0, [
-                        Validation.getValidationPipe(this.options.validation, CrudValidationGroupsEnum.CREATE)
+                        Validation.getValidationPipe(this.options.validation, CrudValidationGroupsEnum.CREATE, this.options.dto?.create)
                     ]),
                 };
                 break;
@@ -631,7 +632,7 @@ export class CrudRoutesFactory {
                 args = {
                     ...R.setParamsArg('id', 0),
                     ...R.setBodyArg(1, [
-                        Validation.getValidationPipe(this.options.validation, CrudValidationGroupsEnum.UPDATE)
+                        Validation.getValidationPipe(this.options.validation, CrudValidationGroupsEnum.UPDATE, this.options.dto?.update)
                     ]),
                 };
                 break;
@@ -640,7 +641,7 @@ export class CrudRoutesFactory {
                 // Request body with UPDATE validation group
                 args = {
                     ...R.setBodyArg(0, [
-                        Validation.getValidationPipe(this.options.validation, CrudValidationGroupsEnum.UPDATE)
+                        Validation.getValidationPipe(this.options.validation, CrudValidationGroupsEnum.UPDATE, this.options.dto?.update)
                     ]),
                 };
                 break;

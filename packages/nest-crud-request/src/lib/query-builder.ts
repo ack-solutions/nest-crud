@@ -1,6 +1,6 @@
 import { RelationBuilder } from './relation-builder';
 import { QueryBuilderOptions, OrderDirectionEnum, AggregateSpec, RelationObjectValue } from './types';
-import { deepMerge } from './utils';
+import { clone, deepMerge, parseMaybeJson } from './utils';
 import { WhereBuilder, WhereBuilderCondition } from './where-builder';
 
 
@@ -20,25 +20,40 @@ export class QueryBuilder {
         }
     }
 
+    /**
+     * Replace the whole query. Accepts both forms `toObject()` produces: nested
+     * (objects / arrays) and flat (JSON strings), so a saved query can be loaded
+     * again. The object passed in is copied, never changed.
+     */
     setOptions(options: QueryBuilderOptions): this {
-        this.options = options;
-        this.whereBuilder = new WhereBuilder(options.where);
-        this.havingBuilder = new WhereBuilder(options.having);
-        this.relationBuilder = new RelationBuilder(options.relations);
+        const next: QueryBuilderOptions = clone(options ?? {});
+        for (const key of ['select', 'order', 'aggregates'] as const) {
+            if (typeof next[key] === 'string') {
+                (next as any)[key] = parseMaybeJson(next[key]);
+            }
+        }
+        this.options = next;
+        this.whereBuilder = new WhereBuilder(parseMaybeJson(next.where));
+        this.havingBuilder = new WhereBuilder(parseMaybeJson(next.having));
+        this.relationBuilder = new RelationBuilder(parseMaybeJson(next.relations));
         return this;
     }
 
+    /**
+     * Merge options into the current query, keeping what was built so far
+     * (`where()`, `addRelation()`, `having()`, …). Shallow by default: a key in
+     * `options` replaces the current value. With `deep`, objects such as `where`
+     * and `order` are merged key by key (arrays are replaced).
+     */
     mergeOptions(options: QueryBuilderOptions, deep = false): this {
-        let updatedOptions = {};
-        if (deep) {
-            updatedOptions = deepMerge(this.options, options);
-        } else {
-            updatedOptions = {
-                ...this.options,
-                ...options,
-            };
+        const current = this.toObject(true);
+        const incoming: QueryBuilderOptions = clone(options ?? {});
+        for (const key of ['where', 'having', 'relations', 'select', 'order', 'aggregates'] as const) {
+            if (typeof incoming[key] === 'string') {
+                (incoming as any)[key] = parseMaybeJson(incoming[key]);
+            }
         }
-        this.setOptions(updatedOptions);
+        this.setOptions(deep ? deepMerge(current, incoming) : { ...current, ...incoming });
         return this;
     }
 

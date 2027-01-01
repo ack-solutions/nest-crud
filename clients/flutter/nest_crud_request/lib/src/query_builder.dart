@@ -14,7 +14,7 @@ import 'where_builder.dart';
 ///       ..whereOp('age', WhereOperator.gte, 18)
 ///       ..addRelation('posts', select: ['id', 'title'])
 ///       ..addAggregate(fn: AggregateFn.count, field: 'posts.id', as: 'postCount')
-///       ..having('postCount', WhereOperator.gt, 5)
+///       ..havingOp('postCount', WhereOperator.gt, 5)
 ///       ..addOrder('createdAt', OrderDirection.desc)
 ///       ..setTake(20))
 ///     .toQueryParameters();
@@ -31,17 +31,45 @@ class QueryBuilder {
     if (options != null) setOptions(options);
   }
 
+  /// Replace the whole query. Accepts both forms [toObject] produces: nested
+  /// (maps / lists) and flat (JSON strings), so a saved query can be loaded again.
   QueryBuilder setOptions(Map<String, dynamic> options) {
     _options = Map<String, dynamic>.from(options);
+    for (final key in const ['select', 'order', 'aggregates']) {
+      _options[key] = _parseMaybeJson(_options[key]);
+      if (_options[key] == null) _options.remove(key);
+    }
     _where = WhereBuilder(options['where']);
     _having = WhereBuilder(options['having']);
     _relations = RelationBuilder(options['relations']);
     return this;
   }
 
+  /// Merge options into the current query, keeping what was built so far
+  /// (`where`, `addRelation`, `having`, …). Shallow by default: a key in [options]
+  /// replaces the current value. With [deep], maps such as `where` and `order` are
+  /// merged key by key (lists are replaced).
   QueryBuilder mergeOptions(Map<String, dynamic> options, {bool deep = false}) {
-    return setOptions(deep ? _deepMerge(_options, options) : {..._options, ...options});
+    final current = toObject(nested: true);
+    final incoming = Map<String, dynamic>.from(options);
+    for (final key in const ['where', 'having', 'relations', 'select', 'order', 'aggregates']) {
+      if (incoming.containsKey(key)) incoming[key] = _parseMaybeJson(incoming[key]);
+    }
+    return setOptions(deep ? _deepMerge(current, incoming) : {...current, ...incoming});
   }
+
+  static dynamic _parseMaybeJson(dynamic value) {
+    if (value is! String) return value;
+    try {
+      return jsonDecode(value);
+    } catch (_) {
+      return value;
+    }
+  }
+
+  /// JSON encoding of values the query may carry: a [DateTime] is sent as an ISO
+  /// 8601 UTC string, the same as the JS client.
+  static Object? _encodable(Object? value) => value is DateTime ? value.toUtc().toIso8601String() : value;
 
   // ---- select ----
   QueryBuilder addSelect(dynamic fields) {
@@ -147,7 +175,7 @@ class QueryBuilder {
 
     void put(String key, bool present, dynamic native) {
       if (present) {
-        out[key] = nested ? native : jsonEncode(native);
+        out[key] = nested ? native : jsonEncode(native, toEncodable: _encodable);
       } else {
         out.remove(key);
       }
@@ -169,11 +197,12 @@ class QueryBuilder {
 
   /// Params ready for an HTTP client (`dio` / `http`) — every value as a String.
   Map<String, String> toQueryParameters() {
-    return toObject().map((key, value) => MapEntry(key, value is String ? value : '$value'));
+    return toObject().map((key, value) => MapEntry(
+        key, value is String ? value : (value is List || value is Map ? jsonEncode(value, toEncodable: _encodable) : '$value')));
   }
 
   /// The whole query as a single JSON string (native/nested form).
-  String toJson() => jsonEncode(toObject(nested: true));
+  String toJson() => jsonEncode(toObject(nested: true), toEncodable: _encodable);
 
   static Map<String, dynamic> _deepMerge(Map<String, dynamic> target, Map<String, dynamic> source) {
     final result = Map<String, dynamic>.from(target);
