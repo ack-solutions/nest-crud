@@ -1,7 +1,13 @@
 # nest-crud — Architecture plan (after 2.6.0)
 
-Status: **proposal, not approved**. Nothing in this document is implemented unless a
-section says so. Written 2027-01-01 from a review of the whole codebase at 2.6.0.
+Status: **direction approved 2027-01-01**. Phase 0 is implemented (2.6.1); later
+phases are not, unless a section says so. Written from a review of the whole codebase
+at 2.6.0. Where implementation shows a simpler or safer way than this document
+describes, the document is updated and the reason recorded in section 8.
+
+Design principle for every feature below: the package supplies the mechanism and a
+sensible default; the application supplies the rules. Nothing assumes a tenant column,
+a role model or a user shape, and nothing is switched on by a client parameter.
 
 How to read the evidence labels:
 
@@ -180,6 +186,23 @@ class OrderService extends CrudService<Order> {
   argument, so `scope` and hooks can read `request.user` without extra libraries. A
   direct service call has no request; `ctx.request` is then undefined.
 - Kept separate from the `query` block because it covers writes.
+- **The rule is the application's.** `scope` returns any filter, built from whatever
+  the server knows about the caller, or nothing at all:
+
+  ```ts
+  protected scope({ request }) {
+    const user = request.user;
+    if (user.isPlatformAdmin) return undefined;                    // no restriction
+    if (user.orgIds.length > 1) return { orgId: { $in: user.orgIds } };
+    return { orgId: user.orgIds[0] };
+  }
+  ```
+
+  It can also differ by `action` (read everything, write only your own). An exception
+  is therefore always a server decision: no query parameter can turn the scope off.
+  On create, a value is written onto the row only when the scope pins the column to a
+  single value; with `$in` or no scope the body's value is kept and then checked
+  against the scope like any other row.
 
 Limits, stated in the docs: rows reached through a relation (joined children, aggregate
 subqueries, cascaded child rows on create) are governed by their own entity, not by the
@@ -248,8 +271,7 @@ met by the same related row. No setting.
 - Fix C1–C6.
 - One JSON file of cases ("these builder calls must produce this query") read by both
   the Jest and the Dart tests. Both runners can read a file with no new dependency.
-- The server rejects an empty operator object (`{ "field": {} }`) with a 400 instead of
-  ignoring it, so C1 cannot return every row even with an old client.
+- The server keeps ignoring an empty operator object (`{ "field": {} }`). See section 8.
 - The client's copy of the wire types is checked against the server's by a test.
 
 ## 4. Supported versions and how they are tested
@@ -324,3 +346,11 @@ Not planned: a raw-SQL custom filter, a query-strategy setting, per-feature plug
 5. The supported-version table in section 4, including dropping nothing and testing
    NestJS 10.
 6. `BaseEntity` with `timestamptz` as an additional class now, default change in 3.0?
+
+## 8. Changes made while implementing
+
+| Phase | Planned | Done instead | Why |
+|---|---|---|---|
+| 0 | Server answers 400 for an empty condition `{ "field": {} }`; client throws on `where(field, undefined)` | Server unchanged; the JS client adds no condition for `undefined` | `where('status', filter.status)` with an unset filter is how optional filters are written, and it works today because the server ignores the empty condition. A 400 would break those screens. A client filter is not a security boundary; the scope (3.4) is. |
+| 0 | B3: validate bulk items on every controller | Fixed only where a DTO is configured | Without a DTO the items would have to be typed as the entity. An app that runs a strict global pipe (`whitelist` + `forbidNonWhitelisted`) over an entity with no validators would then have every bulk request refused. Needs the Phase 2 handling of entity bodies. |
+| 0 | B2: apply a DTO's ungrouped rules in addition to the action's group | A DTO is validated without a group unless it declares groups itself | class-validator cannot combine "rules without a group" and "rules of this group" in one pass, and its whitelist depends on the group, so two passes cannot be merged safely. Choosing by whether the DTO uses groups needs no merging and matches class-validator's own documented rules. |
