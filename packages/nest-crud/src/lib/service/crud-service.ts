@@ -1,12 +1,12 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { sumBy, uniq } from 'lodash';
 import { FindOptionsWhere, In, Repository, SaveOptions, SelectQueryBuilder } from 'typeorm';
 import type { DeepPartial } from 'typeorm';
 
 import { BaseEntity } from '../base-entity';
-import { getHiddenFields } from '../decorator/crud-hidden.decorator';
+import { sumBy, uniq } from '../utils';
 import { AggregateQueryBuilder } from '../helper/aggregate-query-builder';
 import { FindQueryBuilder } from '../helper/find-query-builder';
+import { resolveField } from '../helper/query-builder-helper';
 import { stripAuditFields, stripServerManagedFields } from '../helper/new-row';
 import { applyListPagination, applyNoPaginationLimit, sanitizeCountsFilter } from '../helper/pagination-limit';
 import { RequestQueryParser } from '../helper/request-query-parser';
@@ -705,10 +705,8 @@ export class CrudService<T extends BaseEntity> {
         // Normalize and validate groupByKey
         const groupKeys = Array.isArray(groupByKey) ? uniq(groupByKey) : [groupByKey];
         // Hidden columns can't be grouped on: the groups would list their values.
-        const hiddenColumns = getHiddenFields(this.repository.metadata.target);
-        const groupColumns = this.repository.metadata.columns.filter(col => !col.embeddedMetadata && !hiddenColumns.has(col.propertyName));
-        const validColumns = groupColumns.map(col => col.propertyName);
-        const invalidKeys = groupKeys.filter(key => !validColumns.includes(key));
+        const invalidKeys = groupKeys.filter(key => !this.groupableColumn(key));
+        const validColumns = this.repository.metadata.columns.map(col => col.propertyName).filter(name => this.groupableColumn(name));
 
         if (invalidKeys.length) {
             throw new BadRequestException(`Invalid groupByKey: ${invalidKeys.join(', ')}. Valid columns are: ${validColumns.join(', ')}`);
@@ -723,7 +721,7 @@ export class CrudService<T extends BaseEntity> {
         query.select(countSql, 'count');
         addSums();
         groupKeys.forEach(key => {
-            const column = groupColumns.find(col => col.propertyName === key)!;
+            const column = this.groupableColumn(key)!.column!;
             const sql = `${escape(query.alias)}.${escape(column.databaseName)}`;
             query.addSelect(sql, key);
             query.addGroupBy(sql);
@@ -756,17 +754,20 @@ export class CrudService<T extends BaseEntity> {
     private resolveSumColumns(sum: string | string[] | undefined): Array<{ propertyName: string; databaseName: string }> {
         if (sum === undefined || sum === null || sum === '') return [];
         const names = uniq((Array.isArray(sum) ? sum : String(sum).split(',')).map((s) => String(s).trim()).filter(Boolean));
-        const hidden = getHiddenFields(this.repository.metadata.target);
-        const numericTypes = ['int', 'integer', 'int2', 'int4', 'int8', 'smallint', 'mediumint', 'bigint', 'tinyint',
-            'decimal', 'numeric', 'float', 'float4', 'float8', 'double', 'double precision', 'real', 'money', 'dec', 'fixed'];
         return names.map((name) => {
-            const column = this.repository.metadata.columns.find((c) => c.propertyName === name && !c.embeddedMetadata);
-            const numeric = column && (column.type === Number || numericTypes.includes(String(column.type).toLowerCase()));
-            if (!column || hidden.has(name) || !numeric) {
+            const field = this.groupableColumn(name);
+            if (!field || field.valueType !== 'number') {
                 throw new BadRequestException(`Invalid sum column: '${name}' (must be a numeric column)`);
             }
-            return { propertyName: column.propertyName, databaseName: column.databaseName };
+            return { propertyName: field.column!.propertyName, databaseName: field.column!.databaseName };
         });
+    }
+
+    /** A visible column of the root entity itself (not embedded, not through a relation). */
+    private groupableColumn(name: string) {
+        const field = resolveField(this.repository.metadata, name);
+        const ok = field.kind === 'column' && !field.hidden && field.relations.length === 0 && !field.column!.embeddedMetadata;
+        return ok ? field : undefined;
     }
 
     /**

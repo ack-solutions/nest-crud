@@ -59,7 +59,7 @@ export class WhereQueryBuilder {
         return (key) => ({
             expr: this.helper.getColumnSql(key),
             allowed: this.helper.isAllowedField(key),
-            text: QueryBuilderHelper.isTextColumn(this.helper.findColumn(key)?.column),
+            text: this.helper.resolve(key).valueType === 'text',
         });
     }
 

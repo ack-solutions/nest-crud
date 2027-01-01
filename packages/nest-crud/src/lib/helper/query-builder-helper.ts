@@ -1,74 +1,160 @@
 import { BadRequestException } from '@nestjs/common';
 import { EntityMetadata, ObjectLiteral, Repository, SelectQueryBuilder } from 'typeorm';
-import { normalizeColumnName } from '../utils';
 import { AggregateSpec } from '../types';
 import { getHiddenFields } from '../decorator/crud-hidden.decorator';
 
-/** TypeORM's column metadata, without a deep import into its internals. */
+/** TypeORM's column / relation metadata, without a deep import into its internals. */
 type ColumnMetadata = EntityMetadata['columns'][number];
+type RelationMetadata = EntityMetadata['relations'][number];
+
+/** What kind of value a column holds, as far as filtering and aggregating care. */
+export type FieldValueType = 'text' | 'number' | 'boolean' | 'date' | 'other';
 
 /**
- * Shared helper class for query builders to handle common entity metadata,
- * alias resolution, and database operations.
+ * Everything the package needs to know about a field path such as `name`,
+ * `owner.fullName` or `profile.addresses`. This is the only place that walks entity
+ * metadata for a path: filtering, ordering, selecting, joining, aggregating and
+ * counting all ask here, so they cannot disagree.
+ */
+export interface ResolvedField {
+    path: string;
+    /** A column, a relation (every segment is a relation), or neither. */
+    kind: 'column' | 'relation' | 'unknown';
+    /** The column, for `kind: 'column'`. */
+    column?: ColumnMetadata;
+    /** The relations walked to get there, in order (empty for a root column). */
+    relations: RelationMetadata[];
+    /** The entity that owns the column, or the entity a relation path leads to. */
+    metadata: EntityMetadata;
+    /** Query alias: of the entity owning the column, or of the relation itself. */
+    alias: string;
+    /** Whether the path crosses a one-to-many or many-to-many relation. */
+    toMany: boolean;
+    /** Hidden by `@CrudHidden()` / `hiddenFields` at any step of the path. */
+    hidden: boolean;
+    valueType: FieldValueType;
+}
+
+const NUMERIC_TYPES = new Set([
+    'int', 'integer', 'int2', 'int4', 'int8', 'smallint', 'mediumint', 'bigint', 'tinyint',
+    'decimal', 'numeric', 'float', 'float4', 'float8', 'double', 'double precision', 'real',
+    'money', 'smallmoney', 'dec', 'fixed', 'number',
+]);
+
+/** Classify a column by its declared type (`@Column({ type })` or the property type). */
+export function valueTypeOf(column: ColumnMetadata | undefined): FieldValueType {
+    if (!column) {
+        return 'other';
+    }
+    const type = column.type;
+    if (type === String) return 'text';
+    if (type === Number) return 'number';
+    if (type === Boolean) return 'boolean';
+    if (type === Date) return 'date';
+    if (typeof type !== 'string') return 'other';
+
+    const name = type.toLowerCase().replace(/\(.*\)/, '').replace(/\b(unsigned|zerofill)\b/g, '').replace(/\s+/g, ' ').trim();
+    if (/char|text|string|uuid|citext/.test(name)) return 'text';
+    if (NUMERIC_TYPES.has(name) || /\b(int|integer)\b/.test(name)) return 'number';
+    if (name === 'boolean' || name === 'bool') return 'boolean';
+    if (/^(date|time|datetime|timestamp)/.test(name)) return 'date';
+    return 'other';
+}
+
+/**
+ * Resolve a field path against an entity. Pure: depends only on the metadata.
+ *
+ * - `name`                → a root column
+ * - `address.city`        → an embedded column, when `address` is an embedded object
+ * - `owner.fullName`      → a column reached through relations (alias `owner`)
+ * - `profile.addresses`   → a relation (alias `profile_addresses`)
+ */
+export function resolveField(root: EntityMetadata, path: string, rootAlias: string = root.targetName): ResolvedField {
+    const result: ResolvedField = {
+        path, kind: 'unknown', relations: [], metadata: root, alias: rootAlias, toMany: false, hidden: false, valueType: 'other',
+    };
+    if (!path || typeof path !== 'string') {
+        return result;
+    }
+
+    const parts = path.split('.');
+    let hiddenHere = getHiddenFields(root.target);
+    let current = root;
+
+    for (let i = 0; i < parts.length; i++) {
+        const rest = parts.slice(i).join('.');
+        if (hiddenHere.has(parts[i]) || hiddenHere.has(rest)) {
+            result.hidden = true;
+        }
+
+        const relation = current.relations.find((rel) => rel.propertyName === parts[i]);
+        if (relation) {
+            result.relations.push(relation);
+            current = relation.inverseEntityMetadata;
+            hiddenHere = getHiddenFields(current.target);
+            continue;
+        }
+
+        // Not a relation: the rest of the path must name a column of this entity
+        // (one segment, or an embedded path such as `address.city`).
+        const column = current.columns.find((c) => (c.embeddedMetadata ? c.propertyPath : c.propertyName) === rest);
+        if (column) {
+            result.kind = 'column';
+            result.column = column;
+            result.valueType = valueTypeOf(column);
+        }
+        result.metadata = current;
+        result.alias = i === 0 ? rootAlias : parts.slice(0, i).join('_');
+        result.toMany = result.relations.some((rel) => rel.isOneToMany || rel.isManyToMany);
+        return result;
+    }
+
+    // Every segment was a relation.
+    result.kind = 'relation';
+    result.metadata = current;
+    result.alias = parts.join('_');
+    result.toMany = result.relations.some((rel) => rel.isOneToMany || rel.isManyToMany);
+    return result;
+}
+
+/**
+ * Per-query helper shared by the query builders: the query's alias and database, the
+ * selected fields, and access to {@link resolveField} for this entity.
  */
 export class QueryBuilderHelper<T extends ObjectLiteral> {
 
     public selectedFields: Set<string> = new Set();
     public readonly dbType: string;
     public readonly rootAlias: string;
+    /** Root column names (an embedded column by its full path, e.g. `address.city`). */
     public readonly entityColumns: string[];
     public readonly entityPrimaryColumns: string[];
-    public readonly entityColumnsHash: ObjectLiteral = {};
-    public readonly entityHasDeleteColumn: boolean;
 
     /** Hidden columns/relations on the root entity (`@CrudHidden()` / `hiddenFields`). */
     public readonly hiddenRootFields: Set<string>;
 
-    protected readonly entityRelationsHash: Map<string, any> = new Map();
+    private readonly resolved = new Map<string, ResolvedField>();
 
     constructor(
         readonly repository: Repository<T>,
         readonly builder: SelectQueryBuilder<T>
     ) {
+        const metadata = this.repository.metadata;
         this.rootAlias = builder.alias;
-        this.dbType = this.repository.metadata.connection.options.type;
-
-        // Initialize entity columns and metadata
-        this.entityColumns = this.initializeEntityColumns();
-        this.entityPrimaryColumns = this.initializePrimaryColumns();
-        this.entityHasDeleteColumn = this.initializeDeleteColumn();
-        this.hiddenRootFields = getHiddenFields(this.repository.metadata.target);
+        this.dbType = metadata.connection.options.type;
+        this.entityColumns = metadata.columns.map((c) => (c.embeddedMetadata ? c.propertyPath : c.propertyName));
+        this.entityPrimaryColumns = metadata.columns.filter((c) => c.isPrimary).map((c) => c.propertyName);
+        this.hiddenRootFields = getHiddenFields(metadata.target);
     }
 
-    /**
-     * Initialize entity columns mapping
-     */
-    private initializeEntityColumns(): string[] {
-        return this.repository.metadata.columns.map((prop) => {
-            // In case column is an embedded, use the propertyPath to get complete path
-            if (prop.embeddedMetadata) {
-                this.entityColumnsHash[prop.propertyPath] = prop.databasePath;
-                return prop.propertyPath;
-            }
-            this.entityColumnsHash[prop.propertyName] = prop.databasePath;
-            return prop.propertyName;
-        });
-    }
-
-    /**
-     * Initialize primary columns
-     */
-    private initializePrimaryColumns(): string[] {
-        return this.repository.metadata.columns
-            .filter((prop) => prop.isPrimary)
-            .map((prop) => prop.propertyName);
-    }
-
-    /**
-     * Check if entity has delete column (soft delete)
-     */
-    private initializeDeleteColumn(): boolean {
-        return this.repository.metadata.columns.filter((prop) => prop.isDeleteDate).length > 0;
+    /** {@link resolveField} for this query's entity (cached for the query). */
+    public resolve(field: string): ResolvedField {
+        let found = this.resolved.get(field);
+        if (!found) {
+            found = resolveField(this.repository.metadata, field, this.rootAlias);
+            this.resolved.set(field, found);
+        }
+        return found;
     }
 
     /**
@@ -78,40 +164,23 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         return ['mysql', 'mariadb'].includes(this.dbType) ? '`' : '"';
     }
 
-    public cleanFieldName(fieldName: string): string {
-        const quote = this.getIdentifierQuote();
-        const cleanPart = fieldName.replace(new RegExp(quote, 'g'), '');
-        return cleanPart;
-    }
-
     /**
-     * Get field with proper alias and normalization
+     * `alias.property` for a field, the form TypeORM expects in `select`, `orderBy`
+     * and join paths (it maps property names to database columns itself).
      */
-    public getFieldWithAlias(field: string, useDbField: boolean = false): string {
-        const quote = this.getIdentifierQuote();
-        const cols = field.split('.');
-
-        switch (cols.length) {
-            case 1:
-                if (useDbField) {
-                    const dbColName = this.entityColumnsHash[field] !== field ? this.entityColumnsHash[field] : field;
-                    return normalizeColumnName(`${this.rootAlias}.${dbColName}`, quote);
-                }
-                return normalizeColumnName(`${this.rootAlias}.${field}`, quote);
-            default:
-                const columnName = cols[cols.length - 1];
-                // Convert nested relation path to underscore notation to match JoinQueryBuilder aliases
-                // e.g., 'profile.addresses' becomes 'profile_addresses'
-                let colAlias = cols.slice(0, -1).join('_');
-
-                const relation = this.getRelationMetadata(field);
-                if (relation) {
-                    return normalizeColumnName(relation.path, quote);
-                }
-
-                // For nested relations, use underscore alias: profile_addresses.city
-                return normalizeColumnName(`${colAlias}.${columnName}`, quote);
+    public propertyPath(field: string): string {
+        const found = this.resolve(field);
+        if (found.kind === 'column') {
+            return `${found.alias}.${found.column!.propertyPath}`;
         }
+        const parts = field.split('.');
+        if (found.kind === 'relation') {
+            const parent = parts.length === 1 ? this.rootAlias : parts.slice(0, -1).join('_');
+            return `${parent}.${parts[parts.length - 1]}`;
+        }
+        return parts.length === 1
+            ? `${this.rootAlias}.${field}`
+            : `${parts.slice(0, -1).join('_')}.${parts[parts.length - 1]}`;
     }
 
     /**
@@ -121,180 +190,42 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
      * through the relation to `"owner"."full_name"`.
      */
     public getColumnSql(field: string): string {
-        const found = this.findColumn(field);
-        if (!found) {
-            return this.getFieldWithAlias(field);
-        }
         const quote = this.getIdentifierQuote();
-        return `${quote}${found.alias}${quote}.${quote}${found.column.databaseName}${quote}`;
+        const found = this.resolve(field);
+        if (found.kind === 'column') {
+            return `${quote}${found.alias}${quote}.${quote}${found.column!.databaseName}${quote}`;
+        }
+        return this.propertyPath(field).split('.').map((part) => `${quote}${part}${quote}`).join('.');
     }
 
     /**
-     * The column a field path names and the query alias it lives under: a root
-     * column (or embedded path), or a column reached through relations
-     * (`owner.fullName` → alias `owner`).
-     */
-    public findColumn(field: string): { alias: string; column: ColumnMetadata } | undefined {
-        const root = this.repository.metadata.columns.find(
-            (c) => (c.embeddedMetadata ? c.propertyPath : c.propertyName) === field,
-        );
-        if (root) {
-            return { alias: this.rootAlias, column: root };
-        }
-        const parts = field.split('.');
-        if (parts.length < 2) {
-            return undefined;
-        }
-        let metadata: EntityMetadata | undefined = this.repository.metadata;
-        for (let i = 0; metadata && i < parts.length - 1; i++) {
-            metadata = metadata.relations.find((rel) => rel.propertyName === parts[i])?.inverseEntityMetadata;
-        }
-        const last = parts[parts.length - 1];
-        const column = metadata?.columns.find((c) => c.propertyName === last || c.propertyPath === last);
-        return column ? { alias: parts.slice(0, -1).join('_'), column } : undefined;
-    }
-
-    /** Whether a column stores text (so a filter value must be compared as text). */
-    public static isTextColumn(column: ColumnMetadata | undefined): boolean {
-        if (!column) {
-            return false;
-        }
-        if (column.type === String) {
-            return true;
-        }
-        const type = String(column.type).toLowerCase();
-        return ['char', 'text', 'string', 'uuid', 'citext'].some((t) => type.includes(t));
-    }
-
-    /**
-     * Get relation metadata for a given field path
+     * A relation path (`profile`, `profile.addresses`) with what a join needs: the
+     * path to join on, its alias, and the related entity's columns. Undefined when
+     * the path is not made of relations only.
      */
     public getRelationMetadata(field: string) {
-        try {
-            let allowedRelation;
-            let nested = false;
-
-            if (this.entityRelationsHash.has(field)) {
-                allowedRelation = this.entityRelationsHash.get(field);
-            } else {
-                const fields = field.split('.');
-                let relationMetadata: EntityMetadata | null = null;
-                let name: string = '';
-                let path: string = '';
-                let parentPath: string = '';
-
-                if (fields.length === 1) {
-                    const found = this.repository.metadata.relations.find((one) => one.propertyName === fields[0]);
-
-                    if (found) {
-                        name = fields[0];
-                        path = `${this.rootAlias}.${fields[0]}`;
-                        relationMetadata = found.inverseEntityMetadata;
-                    }
-                } else {
-                    nested = true;
-                    parentPath = '';
-
-                    const reduced = fields.reduce(
-                        (res, propertyName: string, i) => {
-                            const found = res.relations.length
-                                ? res.relations.find((one) => one.propertyName === propertyName)
-                                : null;
-                            const relationMetadata = found ? found.inverseEntityMetadata : null;
-                            const relations = relationMetadata ? relationMetadata.relations : [];
-                            name = propertyName;
-
-                            if (i !== fields.length - 1) {
-                                parentPath = !parentPath ? propertyName : `${parentPath}.${propertyName}`;
-                            }
-
-                            return {
-                                relations,
-                                relationMetadata,
-                            };
-                        },
-                        {
-                            relations: this.repository.metadata.relations,
-                            relationMetadata: null,
-                        },
-                    );
-
-                    relationMetadata = reduced.relationMetadata;
-                }
-
-                if (relationMetadata) {
-                    const { columns, primaryColumns } = this.getEntityColumns(relationMetadata);
-
-                    if (!path && parentPath) {
-                        const parentAllowedRelation = this.entityRelationsHash.get(parentPath);
-
-                        if (parentAllowedRelation) {
-                            // Convert parent alias from dot notation to underscore notation to match JoinQueryBuilder
-                            // e.g., 'profile.addresses' becomes 'profile_addresses'
-                            const parentAliasWithUnderscore = parentAllowedRelation.alias.replace(/\./g, '_');
-                            path = parentAllowedRelation.alias ? `${parentAliasWithUnderscore}.${name}` : field;
-                        }
-                    }
-
-                    allowedRelation = {
-                        alias: field,
-                        name,
-                        path,
-                        columns,
-                        nested,
-                        primaryColumns,
-                    };
-                }
-            }
-
-            if (allowedRelation) {
-                const allowedColumns = allowedRelation.columns;
-                const toSave = { ...allowedRelation, allowedColumns };
-
-                this.entityRelationsHash.set(field, toSave);
-
-                return toSave;
-            }
-        } catch (_) {
-            return null;
+        const found = this.resolve(field);
+        if (found.kind !== 'relation') {
+            return undefined;
         }
+        const columns = found.metadata.columns.map((c) => c.propertyPath);
+        return {
+            alias: found.alias,
+            path: this.propertyPath(field),
+            columns,
+            allowedColumns: columns,
+            primaryColumns: found.metadata.primaryColumns.map((c) => c.propertyPath),
+        };
     }
 
     /**
-     * Validate a where/order field path against the entity's columns and relations.
-     * A root-level key must be a known column; a dotted path must walk valid
-     * relations to a real column on the related entity. Used to reject unknown or
-     * hand-crafted keys with a clean 400 instead of leaking a database error
-     * (identifiers are also quoted downstream, so this is defense-in-depth).
+     * Whether a where / order / select field is a real, visible column: a root
+     * column, or a column reached through real relations. Anything else is rejected
+     * with a 400 by the callers, never passed to the database.
      */
     public isAllowedField(field: string): boolean {
-        if (!field || typeof field !== 'string') {
-            return false;
-        }
-        // Hidden columns/relations are treated as if they do not exist, so a request
-        // that references one is rejected exactly like an unknown field (no leak).
-        if (this.isHiddenField(field)) {
-            return false;
-        }
-        // Accept any known column first — this also covers embedded-column paths
-        // such as 'name.first' (stored in entityColumns as a dotted propertyPath).
-        if (this.entityColumns.includes(field)) {
-            return true;
-        }
-        const parts = field.split('.');
-        if (parts.length === 1) {
-            return false;
-        }
-        let metadata = this.repository.metadata;
-        for (let i = 0; i < parts.length - 1; i++) {
-            const relation = metadata.relations.find((rel) => rel.propertyName === parts[i]);
-            if (!relation) {
-                return false;
-            }
-            metadata = relation.inverseEntityMetadata;
-        }
-        const last = parts[parts.length - 1];
-        return metadata.columns.some((col) => col.propertyName === last || col.propertyPath === last);
+        const found = this.resolve(field);
+        return found.kind === 'column' && !found.hidden;
     }
 
     /**
@@ -303,24 +234,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
      * `@CrudHidden()` or `@Crud({ hiddenFields })`.
      */
     public isHiddenField(field: string): boolean {
-        if (!field || typeof field !== 'string') {
-            return false;
-        }
-        const parts = field.split('.');
-        let metadata: EntityMetadata = this.repository.metadata;
-        let hidden = this.hiddenRootFields;
-        for (let i = 0; i < parts.length; i++) {
-            if (hidden.has(parts[i])) {
-                return true;
-            }
-            const relation = metadata.relations.find((rel) => rel.propertyName === parts[i]);
-            if (!relation) {
-                break;
-            }
-            metadata = relation.inverseEntityMetadata;
-            hidden = getHiddenFields(metadata.target);
-        }
-        return false;
+        return this.resolve(field).hidden;
     }
 
     /** Root entity columns minus hidden ones — the default (no explicit select) projection. */
@@ -338,15 +252,8 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
 
     /** Hidden columns/relations declared on the entity at the end of `relationPath`. */
     public relationHiddenFields(relationPath: string): Set<string> {
-        let metadata: EntityMetadata | null = this.repository.metadata;
-        for (const segment of relationPath.split('.')) {
-            const relation = metadata?.relations.find((rel) => rel.propertyName === segment);
-            if (!relation) {
-                return new Set<string>();
-            }
-            metadata = relation.inverseEntityMetadata;
-        }
-        return metadata ? getHiddenFields(metadata.target) : new Set<string>();
+        const found = this.resolve(relationPath);
+        return found.kind === 'relation' ? getHiddenFields(found.metadata.target) : new Set<string>();
     }
 
     /**
@@ -425,11 +332,8 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
 
         const parts = spec.field.split('.');
         const relationPath = parts.slice(0, -1).join('.');
-        const columnProperty = parts[parts.length - 1];
-        const column = this.repository.metadata.relations
-            .find((rel) => rel.propertyName === relationPath)?.inverseEntityMetadata
-            .columns.find((c) => c.propertyName === columnProperty || c.propertyPath === columnProperty)
-            ?.databaseName ?? columnProperty;
+        const field = this.resolve(spec.field);
+        const column = field.column!.databaseName;
         const fn = String(spec.fn).toLowerCase();
 
         const { table, alias, condition } = this.correlation(relationPath);
@@ -450,38 +354,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         // The subquery ends in its correlation WHERE; an optional per-aggregate
         // filter is appended (as ` AND (...)`) by the AggregateQueryBuilder.
         const sql = `SELECT ${expr} FROM ${quote}${table}${quote} ${quote}${alias}${quote} WHERE ${condition}`;
-        return { as: spec.as, sql, numeric: this.isNumericAggregate(fn, relationPath, columnProperty), alias, relationPath };
-    }
-
-    /** Whether an aggregate's raw result should be coerced to a JS number. */
-    private isNumericAggregate(fn: string, relationPath: string, column: string): boolean {
-        if (fn === 'count' || fn === 'sum' || fn === 'avg') {
-            return true;
-        }
-        // min/max: coerce only when the underlying column is numeric (preserve dates/strings).
-        const relation = this.repository.metadata.relations.find((rel) => rel.propertyName === relationPath);
-        const colMeta = relation?.inverseEntityMetadata.columns.find(
-            (c) => c.propertyName === column || c.propertyPath === column,
-        );
-        if (!colMeta) {
-            return false;
-        }
-        if (colMeta.type === Number) {
-            return true;
-        }
-        const numericTypes = ['int', 'smallint', 'bigint', 'tinyint', 'mediumint', 'float', 'double', 'decimal', 'numeric', 'real', 'dec', 'fixed'];
-        const colType = String(colMeta.type).toLowerCase();
-        return numericTypes.some((t) => colType.includes(t));
-    }
-
-    /**
-     * Get entity columns and primary columns from metadata
-     */
-    public getEntityColumns(entityMetadata: EntityMetadata): { columns: string[]; primaryColumns: string[] } {
-        const columns = entityMetadata.columns.map((prop) => prop.propertyPath) || [];
-        const primaryColumns = entityMetadata.primaryColumns.map((prop) => prop.propertyPath) || [];
-
-        return { columns, primaryColumns };
+        return { as: spec.as, sql, numeric: fn !== 'min' && fn !== 'max' ? true : field.valueType === 'number', alias, relationPath };
     }
 
 }
