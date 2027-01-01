@@ -1,8 +1,8 @@
 import { Repository, FindManyOptions, SelectQueryBuilder, Not, IsNull, ObjectLiteral } from 'typeorm';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import { IFindManyOptions } from '../interface/crud';
-import { WhereQueryBuilder } from './where-query-builder';
+import { LhsResolver, WhereQueryBuilder } from './where-query-builder';
 import { JoinQueryBuilder } from './join-query-builder';
 import { QueryBuilderHelper } from './query-builder-helper';
 import { OrderDirectionEnum } from '../types';
@@ -25,6 +25,61 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
 
     getBuilder() {
         return this.builder;
+    }
+
+    /**
+     * Restrict a query to a scope, as the **outermost** condition: everything built so
+     * far (the client's filter and whatever a hook added, including a hook's
+     * `orWhere`) becomes one bracketed group, and the scope is `AND`-ed to it. Nothing
+     * added before this call can widen it.
+     *
+     * The scope is the developer's own filter, so it may use hidden columns. A column
+     * of a to-one relation is joined as needed (one row per parent, nothing selected).
+     *
+     * @param scope A filter, or `false` for "no row".
+     */
+    static restrict<E extends ObjectLiteral>(
+        repository: Repository<E>,
+        builder: SelectQueryBuilder<E>,
+        scope: Record<string, any> | false,
+    ): void {
+        const existing = builder.expressionMap.wheres;
+        if (existing.length) {
+            builder.expressionMap.wheres = [{ type: 'simple', condition: existing }];
+        }
+        if (scope === false) {
+            builder.andWhere('1 = 0');
+            return;
+        }
+
+        const helper = new QueryBuilderHelper(repository, builder);
+        const entity = repository.metadata.name;
+        const resolver: LhsResolver = (key) => {
+            const field = helper.resolve(key);
+            if (field.kind !== 'column') {
+                throw new Error(`${entity}: scope() names '${key}', which is not a column`);
+            }
+            if (field.toMany) {
+                throw new Error(`${entity}: scope() cannot filter on '${key}' yet: it crosses a to-many relation`);
+            }
+            const parts = key.split('.');
+            for (let i = 1; i <= field.relations.length; i++) {
+                const alias = parts.slice(0, i).join('_');
+                if (!builder.expressionMap.aliases.some((a) => a.name === alias)) {
+                    builder.leftJoin(helper.propertyPath(parts.slice(0, i).join('.')), alias);
+                }
+            }
+            return { expr: helper.getColumnSql(key), allowed: true, type: field.valueType };
+        };
+
+        const where = new WhereQueryBuilder(helper);
+        where.setParamsPrefix('scope_param_');
+        const { query, params } = where.buildWhereQueryAndParams(scope, resolver);
+        if (!query) {
+            // A scope that compiles to no condition would mean "everything".
+            throw new ForbiddenException();
+        }
+        builder.andWhere(`(${query})`, params);
     }
 
     /** The per-query helper (alias, database, field resolution). Internal. */

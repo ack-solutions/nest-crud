@@ -43,6 +43,7 @@ export default defineConfig({
           { text: 'Lifecycle hooks', link: '/lifecycle-hooks' },
           { text: 'Soft delete', link: '/soft-delete' },
           { text: 'Auth & guards', link: '/auth-and-guards' },
+          { text: 'Scope (tenants, ownership)', link: '/scope' },
         ],
       },
       {

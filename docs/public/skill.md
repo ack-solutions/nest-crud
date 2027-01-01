@@ -71,36 +71,33 @@ own skill (`npx @ackplus/nest-crud-request add-skill`).
 - An unknown or hidden field in `where`/`order`/`relations` is a `400`, by design.
 - Query too long for a URL: `CrudMethodOverrideModule.forRoot()` (see "Large queries" in the docs).
 
-## Tenant / row scoping — put it on a base service
+## Tenant / row scoping — one `scope()` on the service
 
-Reads and writes are scoped by **different** hooks. Scoping only reads leaves
-`PUT`/`DELETE /:id` open to other tenants' ids.
+`scope()` applies to every read **and** write (lists, find-one, counts, aggregates,
+create, update, delete, restore, trash, bulk, reorder). Return a filter in the `where`
+language, built from the request:
 
 ```ts
-export abstract class TenantCrudService<T extends BaseEntity> extends CrudService<T> {
-  protected abstract get tenantId(): string;
-
-  protected async beforeFindMany(qb: SelectQueryBuilder<T>) {      // lists, aggregates
-    return qb.andWhere(`${qb.alias}.tenantId = :t`, { t: this.tenantId });
-  }
-  protected async beforeFindOne(qb: SelectQueryBuilder<T>) {
-    return qb.andWhere(`${qb.alias}.tenantId = :t`, { t: this.tenantId });
-  }
-  protected async beforeCounts(qb: SelectQueryBuilder<T>) {
-    return qb.andWhere(`${qb.alias}.tenantId = :t`, { t: this.tenantId });
-  }
-  protected async beforeMutate(criteria: FindOptionsWhere<T>) {     // update/delete/restore/bulk/reorder
-    return { ...criteria, tenantId: this.tenantId } as FindOptionsWhere<T>;
-  }
-  protected async beforeSave(data: Partial<T>) {                    // stamp new/changed rows
-    return { ...data, tenantId: this.tenantId };
-  }
+protected scope({ request, action }: CrudScopeContext) {
+  const user = request?.user;
+  if (!user) return CrudScope.none;                  // nothing
+  if (user.isPlatformAdmin) return CrudScope.all;    // explicit: everything
+  return { orgId: { $in: user.orgIds } };
 }
 ```
 
-- Read hooks must **return** the query builder and must not call `.select()`.
-- `beforeMutate` criteria are plain columns (no joins). A non-matching row is a `404`
-  (single) or skipped (bulk).
+- Only `CrudScope.all` lifts the restriction. Returning nothing, `{}`, or a filter with
+  an `undefined` value is a `403`, never "everything".
+- Applied after the client filter and after the read hooks; neither can widen it.
+- A column pinned to one value (`{ orgId: 7 }`) is written onto created / updated rows;
+  a row that ends up outside the scope is rolled back with `403`.
+- May use hidden columns and to-one relation columns (`'project.orgId'`); not to-many.
+- `request` is set for routes of a `@Crud()` controller. Elsewhere use
+  `@UseInterceptors(CrudContextInterceptor)` or `CrudContext.run({ request }, fn)`.
+- Related rows (loaded relations, aggregates, cascaded children) are not covered.
+- The older hooks still work: read hooks (`beforeFindMany` / `beforeFindOne` /
+  `beforeCounts`) must **return** the query builder and must not call `.select()`;
+  `beforeMutate` criteria are plain columns.
 - To stop clients reading trashed rows with `?withDeleted=true`, override
   `allowSoftDeleteFilter()` to return `false` for non-privileged callers.
 - Hide columns/relations from every query and response with `@CrudHidden()`.
@@ -143,7 +140,8 @@ export abstract class TenantCrudService<T extends BaseEntity> extends CrudServic
 | Symptom | Cause |
 | --- | --- |
 | Counts ignore a filter | Sent `where`/`onlyDeleted` as root params; they belong inside `filter` |
-| Another tenant's row can be updated | Only read hooks are scoped; add `beforeMutate` |
+| Another tenant's row can be updated | Scope is only in read hooks; use `scope()` (or add `beforeMutate`) |
+| Every request answers `403` | `scope()` returned nothing, `{}` or a filter with `undefined`; return `CrudScope.all` / `CrudScope.none` on purpose |
 | Scope added in a read hook has no effect | The hook didn't return the query builder |
 | Bulk update hangs or hook sees old values | Hook used `this.repository` inside the bulk transaction; use `ctx.manager` |
 | Bulk request with hundreds of items accepted | No cap by default; set `maxBulkSize` |
