@@ -4,6 +4,11 @@ This document tracks the work to take `@ackplus/nest-crud` and
 `@ackplus/nest-crud-request` "to the next level": clean, fully tested,
 well-documented, and safe to upgrade — **without breaking existing users**.
 
+> **Current plan (after 2.6.0):** [ARCHITECTURE-PLAN.md](./ARCHITECTURE-PLAN.md) —
+> findings from the 2.6.0 code review, the core design (field resolver, value types,
+> one filter pipeline, scope, the `query` block) and the phases that follow. The phases
+> below (0–5) are the earlier, completed roadmap and are kept as history.
+
 ## Strategy
 
 - **Hybrid versioning** — every non-breaking change ships on the **v1.x** line
