@@ -1,3 +1,10 @@
+## 2.6.0
+
+- Version aligned with the `@ackplus/nest-crud` 2.6.0 release. Server-side changes that
+  affect what a query returns: `null` in a filter means `IS NULL` (`$ne: null` means
+  `IS NOT NULL`), `$isNull: false` means `IS NOT NULL`, and numeric strings such as
+  `"007"` stay text. No changes to the Dart query builder itself.
+
 ## 2.5.2
 
 - Version aligned with the `@ackplus/nest-crud` 2.5.2 release (server-side: `sum` on

@@ -131,6 +131,8 @@ Check these if they apply to you:
 2. **A filter that relied on `$isNull: false` meaning "is null"**: send `$isNull: true`.
 3. **A dashboard that groups `counts` by a hidden column**: unhide it, or use a custom
    endpoint.
+4. **A service subclass with its own method named `notFound`**: `CrudService` now has a
+   protected `notFound(fallback)` that builds its 404s; rename yours.
 
 `PUT /bulk` still skips an id that matches no row and returns only the rows it updated.
 

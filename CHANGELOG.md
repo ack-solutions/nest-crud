@@ -4,7 +4,9 @@ All notable changes to `@ackplus/nest-crud` and `@ackplus/nest-crud-request` are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.6.0] — 2027-01-01
+
+See [Upgrading to 2.6](./MIGRATION.md#upgrading-to-26-query-fixes) for the results that change.
 
 ### Fixed
 
