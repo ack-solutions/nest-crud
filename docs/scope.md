@@ -1,6 +1,6 @@
 # Scope: who may see and change which rows
 
-`scope()` is one rule, written once on the service, that applies to **every**
+`crudScope()` is one rule, written once on the service, that applies to **every**
 operation: lists, find-one, counts, aggregate lists, create, update, delete, restore,
 trash, their bulk forms and reorder.
 
@@ -14,7 +14,7 @@ import { CrudActionsEnum, CrudScope, CrudScopeContext, CrudService } from '@ackp
 export class OrderService extends CrudService<Order> {
   constructor(@InjectRepository(Order) repo: Repository<Order>) { super(repo); }
 
-  protected scope({ request, action }: CrudScopeContext) {
+  protected crudScope({ request, action }: CrudScopeContext) {
     const user = request?.user;
     if (!user) return CrudScope.none;                    // not signed in: nothing
     if (user.isPlatformAdmin) return CrudScope.all;      // explicitly everything
@@ -39,7 +39,7 @@ The filter is written in the same language as a client `where` (operators, `$and
 The last row is the important one. `{ orgId: user.orgId }` for a user with no
 organisation is `{ orgId: undefined }`; it is refused, not treated as "no filter".
 
-A service that does not define `scope()` is unrestricted, as before.
+A service that does not define `crudScope()` is unrestricted, as before.
 
 ## What it guarantees
 
@@ -73,11 +73,11 @@ running at the same time each keep their own.
 
 A service called from somewhere else has no request:
 
-| Caller | What `scope()` receives | What to do |
+| Caller | What `crudScope()` receives | What to do |
 |---|---|---|
 | a route of a `@Crud()` controller | `request` | nothing |
 | another controller | `request: undefined` | add `@UseInterceptors(CrudContextInterceptor)` to it |
-| a job, a queue consumer, a script | `request: undefined` | decide in `scope()` what such a call may do, or wrap the call: `CrudContext.run({ request: { user: systemUser } }, () => service.findMany(q))` |
+| a job, a queue consumer, a script | `request: undefined` | decide in `crudScope()` what such a call may do, or wrap the call: `CrudContext.run({ request: { user: systemUser } }, () => service.findMany(q))` |
 
 Because a missing user is a case your rule handles explicitly (`CrudScope.none` in the
 example above), a call with no context cannot see everything by accident.
@@ -88,7 +88,7 @@ A relation leads to rows of another entity, and this service's rule says nothing
 them. A nested path can lead far: `task → assignee → assignee.projects` reaches every
 project of that person.
 
-So on a controller whose service defines `scope()`, **relations are closed to clients
+So on a controller whose service defines `crudScope()`, **relations are closed to clients
 until you list them**:
 
 ```ts
@@ -109,11 +109,11 @@ calls the service outside a controller is not restricted.
   rows created by cascade in a create body.
 - A scope rule can go through a **direct** to-many relation; a to-many relation behind
   another relation (`'project.members.userId'`) is refused with a clear error.
-- `scope()` can run more than once for one request. Keep it cheap, or cache what it
+- `crudScope()` can run more than once for one request. Keep it cheap, or cache what it
   needs on the request.
 
 ## With the older hooks
 
 `beforeFindMany`, `beforeFindOne`, `beforeCounts` and `beforeMutate` keep working and
 can be combined with a scope. If you scoped by tenant in those four hooks, you can
-replace them with one `scope()`; see [Migration](./migration.md).
+replace them with one `crudScope()`; see [Migration](./migration.md).

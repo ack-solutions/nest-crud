@@ -182,7 +182,7 @@ the text below is the original proposal.
 
 ```ts
 class OrderService extends CrudService<Order> {
-  protected scope(ctx: { action: CrudActionsEnum; request?: Request }) {
+  protected crudScope(ctx: { action: CrudActionsEnum; request?: Request }) {
     return { tenantId: ctx.request.user.tenantId };   // the package's own filter language
   }
 }
@@ -207,7 +207,7 @@ class OrderService extends CrudService<Order> {
   the server knows about the caller, or nothing at all:
 
   ```ts
-  protected scope({ request }) {
+  protected crudScope({ request }) {
     const user = request.user;
     if (user.isPlatformAdmin) return undefined;                    // no restriction
     if (user.orgIds.length > 1) return { orgId: { $in: user.orgIds } };
@@ -370,6 +370,7 @@ Not planned: a raw-SQL custom filter, a query-strategy setting, per-feature plug
 |---|---|---|---|
 | 0 | Server answers 400 for an empty condition `{ "field": {} }`; client throws on `where(field, undefined)` | Server unchanged; the JS client adds no condition for `undefined` | `where('status', filter.status)` with an unset filter is how optional filters are written, and it works today because the server ignores the empty condition. A 400 would break those screens. A client filter is not a security boundary; the scope (3.4) is. |
 | 0 | B3: validate bulk items on every controller | Fixed only where a DTO is configured | Without a DTO the items would have to be typed as the entity. An app that runs a strict global pipe (`whitelist` + `forbidNonWhitelisted`) over an entity with no validators would then have every bulk request refused. Needs the Phase 2 handling of entity bodies. |
+| 2 | Hook named `scope()` (published as such in 2.7.0-beta.1) | Renamed to `crudScope()` before the stable release | An existing application already had `protected scope(qb)` on its base service; the shared name broke it (compile error, then `500` / `403`). A name with the package's prefix cannot collide with application helpers. Found by auditing real applications, not by the package's own tests. |
 | 2 | Scoped writes: select the ids, then write by id | The scope is a subquery inside the write's own WHERE (`id IN (…)`) | One statement, so nothing can change between the check and the write; also one query fewer. MySQL needs the subquery wrapped once more to update a table it reads. Tested on all three databases. |
 | 2 | To-many relations in a scope: later (Phase 4) | A direct to-many relation works now (one EXISTS per relation and level) | "I am a member of it" is the most common rule after "same tenant", and refusing it pushed people back to hand-written hooks. Nested to-many stays refused. |
 | 2 | Relation-level security: apply the related entity's own scope to joins | Relations of a scoped service are closed until listed (`query.allowedRelations`) | Propagating scopes needs a registry of services per entity, asynchronous resolution before the query is built, and a rule for entities served by several services. Closing relations is deterministic and one line to configure. Propagation remains possible later. |
@@ -402,7 +403,7 @@ HTTP request
                  │    ├─ resolveField()            the only walk of entity metadata
                  │    └─ coerceFilterValue()       values by column type
                  ├─ read hooks
-                 ├─ scope()  → FindQueryBuilder.restrict()   outermost condition, fails closed
+                 ├─ crudScope()  → FindQueryBuilder.restrict()   outermost condition, fails closed
                  └─ finalize() / execute
             writes: beforeMutate → scope as a subquery in the write's own WHERE → verify saved rows in scope
 ```
@@ -443,7 +444,7 @@ Not covered by the scope, by design, and what controls it instead:
 
 | Gap | Control today | Possible next step |
 |---|---|---|
-| Rows loaded through a relation, including nested paths (`task → assignee → assignee.projects`) | Closed by default for a scoped service; opened per relation with `query.allowedRelations`; `@CrudHidden()` | Apply the related entity's own `scope()` to the join |
+| Rows loaded through a relation, including nested paths (`task → assignee → assignee.projects`) | Closed by default for a scoped service; opened per relation with `query.allowedRelations`; `@CrudHidden()` | Apply the related entity's own `crudScope()` to the join |
 | Rows counted or summed by an aggregate or `$exists` over a relation | same | same |
 | Child rows created by cascade in a create body | none | validate children against their entity's scope |
 | A to-many relation behind another relation inside a scope rule (a direct one works) | refused with an error | Phase 4 relation filters |
@@ -460,9 +461,9 @@ Not covered by the scope, by design, and what controls it instead:
 - `reflection.helper.ts` imports two internal NestJS paths (`@nestjs/common/constants`,
   `…/route-paramtypes.enum`). They exist in NestJS 10, 11 and 12 (CI proves it) but are
   not public API.
-- `scope()` may run several times per request.
+- `crudScope()` may run several times per request.
 - The client's copy of the wire types is still maintained by hand.
-- The example app does not show `scope()` yet.
+- The example app does not show `crudScope()` yet.
 
 None of these changes a result for a user; they are maintenance cost.
 

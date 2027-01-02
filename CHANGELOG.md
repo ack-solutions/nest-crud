@@ -4,6 +4,16 @@ All notable changes to `@ackplus/nest-crud` and `@ackplus/nest-crud-request` are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed since 2.7.0-beta.1
+
+- **The scope hook is `crudScope()`, not `scope()`.** An audit of real applications
+  found one whose base service already has its own `protected scope(qb)` helper; with
+  the beta it no longer compiled and, if forced, answered `500` / `403` on every
+  request. No released version had the `scope()` name. The internal helpers added in
+  2.7 are prefixed `crud…` for the same reason.
+
 ## [2.7.0-beta.1] — 2027-01-02 (pre-release)
 
 Published under the npm `beta` tag for integration testing; `latest` stays 2.6.2.
@@ -14,18 +24,18 @@ and [docs/COMPATIBILITY-2.7.md](./docs/COMPATIBILITY-2.7.md) for the measured co
 
 ### Added
 
-- **`scope()`: one rule for who may see and change which rows**, applied to every read
+- **`crudScope()`: one rule for who may see and change which rows**, applied to every read
   and write (lists, find-one, counts, aggregate lists, create, update, delete, restore,
   trash, bulk, reorder). Return a filter built from the request; `CrudScope.all` lifts
   the restriction on purpose, `CrudScope.none` hides everything, and a missing or
   incomplete rule (`undefined`, `{}`, a filter with an `undefined` value) is a `403`,
   never "everything". It is applied after the client's filter and after the read hooks,
-  so neither can widen it. A service without `scope()` behaves as before.
+  so neither can widen it. A service without `crudScope()` behaves as before.
   See [Scope](./docs/scope.md).
 - A scope rule may go through a direct to-many relation, one-to-many or many-to-many
   (`{ 'memberships.userId': user.id }`), with same-row semantics. Writes check the
   scope in the statement that changes the row. On a controller whose service defines
-  `scope()`, relations are closed to clients until listed in `query.allowedRelations`.
+  `crudScope()`, relations are closed to clients until listed in `query.allowedRelations`.
 - Many-to-many relations work in `$exists` and in aggregates (they were refused).
 - `visibleFields`: a controller may show (and filter on) a field that `hiddenFields` or
   `@CrudHidden()` hides for the entity, for example an admin controller beside a
@@ -33,9 +43,9 @@ and [docs/COMPATIBILITY-2.7.md](./docs/COMPATIBILITY-2.7.md) for the measured co
   every controller and through relations.
 - `query.allowedRelations`: the only relations a client may load, filter or sort by,
   aggregate over or test with `$exists` on a controller. For controllers whose service
-  has a `scope()`, since a relation leads to rows that scope does not cover.
+  has a `crudScope()`, since a relation leads to rows that scope does not cover.
 - `CrudContext` and `CrudContextInterceptor`: the HTTP request of the route in
-  progress, available to `scope()` and the hooks without being passed through every
+  progress, available to `crudScope()` and the hooks without being passed through every
   method. Every `@Crud()` controller sets it.
 
 ### Fixed

@@ -156,7 +156,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
     constructor(
         readonly repository: Repository<T>,
         readonly builder: SelectQueryBuilder<T>,
-        /** The service has a `scope()`: relations are closed to clients unless listed. */
+        /** The service has a `crudScope()`: relations are closed to clients unless listed. */
         closedRelations = false,
     ) {
         const metadata = this.repository.metadata;

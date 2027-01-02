@@ -35,7 +35,7 @@ export const CrudContext = {
 };
 
 /**
- * Makes the HTTP request available to `CrudService.scope()` and the hooks for the
+ * Makes the HTTP request available to `CrudService.crudScope()` and the hooks for the
  * whole handling of a route. Applied to every `@Crud()` controller; add it with
  * `@UseInterceptors(CrudContextInterceptor)` to another controller that calls a
  * `CrudService`.

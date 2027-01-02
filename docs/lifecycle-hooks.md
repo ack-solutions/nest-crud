@@ -123,7 +123,7 @@ paths, reuse the same rule with the exported `stripServerManagedFields(metadata,
 `beforeFindMany`, `beforeFindOne`, and `beforeCounts` receive the TypeORM
 `SelectQueryBuilder` and **must return it** (or a modified one). This is the place
 for forced ordering or extra joins. For tenant scoping and row-level security use
-[`scope()`](./scope.md): one rule for every read and write, which these hooks cannot widen.
+[`crudScope()`](./scope.md): one rule for every read and write, which these hooks cannot widen.
 
 ```ts
 @Injectable()

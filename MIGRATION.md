@@ -139,13 +139,13 @@ Also in 2.7:
 `hiddenFields` keeps its meaning (the field is hidden for the entity everywhere). New:
 `visibleFields` shows a hidden field on one controller.
 
-### Replacing tenant hooks with `scope()` (optional)
+### Replacing tenant hooks with `crudScope()` (optional)
 
 If a base service scopes by tenant in `beforeFindMany`, `beforeFindOne`, `beforeCounts`,
 `beforeMutate` and `beforeSave`, all five can become one method:
 
 ```ts
-protected scope({ request }: CrudScopeContext) {
+protected crudScope({ request }: CrudScopeContext) {
   const tenantId = request?.user?.tenantId;
   return tenantId ? { tenantId } : CrudScope.none;
 }

@@ -66,7 +66,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
         const resolver: LhsResolver = (key) => {
             const field = helper.resolve(key);
             if (field.kind !== 'column') {
-                throw new Error(`${entity}: scope() names '${key}', which is not a column`);
+                throw new Error(`${entity}: crudScope() names '${key}', which is not a column`);
             }
             const parts = key.split('.');
             for (let i = 1; i <= field.relations.length; i++) {
@@ -99,7 +99,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
                 const field = helper.resolve(key);
                 if (field.kind === 'column' && field.toMany) {
                     if (field.relations.length !== 1) {
-                        throw new Error(`${entity}: scope() cannot filter on '${key}': only a direct to-many relation is supported`);
+                        throw new Error(`${entity}: crudScope() cannot filter on '${key}': only a direct to-many relation is supported`);
                     }
                     const relation = field.relations[0].propertyName;
                     related.set(relation, { ...related.get(relation), [key.slice(relation.length + 1)]: node[key] });
@@ -117,7 +117,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
                 const part = where.buildWhereQueryAndParams(conditions, (key) => {
                     const field = helper.resolve(`${relation}.${key}`);
                     if (field.kind !== 'column' || field.relations.length !== 1) {
-                        throw new Error(`${entity}: scope() names '${relation}.${key}', which is not a column`);
+                        throw new Error(`${entity}: crudScope() names '${relation}.${key}', which is not a column`);
                     }
                     return { expr: `${quote}${alias}${quote}.${quote}${field.column!.databaseName}${quote}`, allowed: true, type: field.valueType };
                 });
