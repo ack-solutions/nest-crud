@@ -16,7 +16,8 @@ Written 2027-01-02. Method, data and how to repeat it: [`tools/compat`](../tools
 - **Old clients keep working against the new server.** The only client query whose
   result changes is "a text column equals the word `true`", which now matches.
 - **New clients work against the old server**: all 37 queries answer `200` on 2.6.2.
-- Recommendation: **2.7.0**, published first as `2.7.0-beta.1`. Reasoning at the end.
+- Recommendation: **2.7.0**, after a second beta that renames the new hook (see
+  "Audit of real applications"). Reasoning at the end.
 
 ## API surface
 
@@ -112,9 +113,9 @@ These never appear for an app that did not set the option.
 
 ### 6. New, and only when used
 
-`scope()`, `visibleFields`, `query.allowedRelations`. One rule comes with `scope()`:
+`crudScope()`, `visibleFields`, `query.allowedRelations`. One rule comes with `crudScope()`:
 on a controller whose service defines it, relations are closed to clients until listed
-in `query.allowedRelations` (`['*']` opens all). A service without `scope()` is not
+in `query.allowedRelations` (`['*']` opens all). A service without `crudScope()` is not
 affected.
 
 ## Clients
@@ -142,6 +143,29 @@ upgrade. The 2.5.2 client defects were fixed in the 2.6.1 clients.
 | CI: latest stack (NestJS 12, TypeORM 1.x, class-validator 0.15) | pass |
 | Smoke of the built package, three databases | pass |
 | JS client / Dart client | 112 / 48 pass |
+
+## Audit of real applications (after 2.7.0-beta.1)
+
+Read-only audit of the source of four applications on the 2.x line and of the Flutter
+code that talks to them. Nothing was installed or run in those projects, so this is
+what their code shows, not a run of their test suites.
+
+| Checked | Result |
+|---|---|
+| A method named like a new `CrudService` member | **One application had its own `protected scope(qb)` helper** on its base service, used from its read hooks. The beta named the new hook `scope`. Reproduced: the application no longer compiles, and if forced to run every request answers `500` or `403` (it fails closed). **Fixed before the stable release: the hook is `crudScope()`**, and the new internal helpers are prefixed `crud…`. No other name collides in the nine applications checked. |
+| Options that used to be ignored (`select`, `query`, `messages`, `debug`, global `validation`) | Set by none of the four. |
+| Global config | One application sets `maxPerPage: 1000` with `forRoot`. On the version it runs (2.5.2) that limit was not applied to most controllers (fixed in 2.6.1); after upgrading, a request for more than 1,000 rows is refused. Its own code asks for at most 1,000 on CRUD lists. |
+| Bulk update without a DTO | Two applications have generic `updateMany(items)` client helpers on controllers without a DTO. Items must carry their id (they do where the call sites build them from ids). |
+| Controller methods named like trash routes; handlers inherited from a base controller | None. |
+| Use of package classes (`FindQueryBuilder`, `RequestQueryParser`, `resolveMutateWhere`) | One application; all three keep their signatures. |
+| Hooks calling `where()` / `orWhere()` on the builder | None. |
+| Client filters sending the text `"null"` / `"true"`, or `$isNull: false` | None in web or Flutter code. |
+| Flutter | No application uses the `nest_crud_request` package. Two build queries by hand with the standard operators and JSON values; nothing in them is affected. **No mobile update is needed** as far as the code shows. |
+| Versions | The four are on 2.2 – 2.5.2 with caret ranges, so they take 2.7.0 on the next fresh install, and the changes of 2.6.0 / 2.6.1 (see "Upgrading to 2.6") apply to them as well. Five other applications are still on 1.x and are outside this review. |
+
+Relation security, for applications that adopt `crudScope()`: see
+[Scope → Limits](./scope.md#limits). In short, the rule covers the root rows; relations
+are closed until listed; rows reached through a listed relation are **not** filtered.
 
 ## 2.7.0 or 3.0.0?
 

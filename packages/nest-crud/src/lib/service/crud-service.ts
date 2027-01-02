@@ -387,6 +387,9 @@ export class CrudService<T extends BaseEntity> {
     }
 
     /**
+     * (Named `crudScope`, not `scope`: applications already have their own `scope`
+     * helpers on base services, and a shared name would replace them.)
+     *
      * Which rows the caller may see and change. One rule for **every** operation:
      * lists, find-one, counts, aggregate lists, create, update, delete, restore, trash,
      * their bulk forms and reorder.
@@ -396,7 +399,7 @@ export class CrudService<T extends BaseEntity> {
      * column or a role model:
      *
      * ```ts
-     * protected scope({ request, action }: CrudScopeContext) {
+     * protected crudScope({ request, action }: CrudScopeContext) {
      *   const user = request?.user;
      *   if (!user) return CrudScope.none;                       // not signed in
      *   if (user.isPlatformAdmin) return CrudScope.all;         // explicit: everything
@@ -425,13 +428,13 @@ export class CrudService<T extends BaseEntity> {
      *
      * Default: `CrudScope.all` (no restriction, as before).
      */
-    protected scope(_context: CrudScopeContext): CrudScopeResult | Promise<CrudScopeResult> {
+    protected crudScope(_context: CrudScopeContext): CrudScopeResult | Promise<CrudScopeResult> {
         return CrudScope.all;
     }
 
-    /** Whether this service defines a `scope()` of its own. */
-    private hasScope(): boolean {
-        return this.scope !== CrudService.prototype.scope;
+    /** Whether this service defines a `crudScope()` of its own. */
+    private crudHasScope(): boolean {
+        return this.crudScope !== CrudService.prototype.crudScope;
     }
 
     /**
@@ -439,40 +442,40 @@ export class CrudService<T extends BaseEntity> {
      * filter. Anything else the hook returned is refused, so a mistake cannot open
      * the data.
      */
-    private async resolveScope(action: CrudActionsEnum): Promise<Record<string, any> | false | null> {
-        const result = await this.scope({ action, request: CrudContext.get()?.request });
+    private async crudScopeFor(action: CrudActionsEnum): Promise<Record<string, any> | false | null> {
+        const result = await this.crudScope({ action, request: CrudContext.get()?.request });
         if (result === CrudScope.all) return null;
         if (result === CrudScope.none) return false;
-        if (!CrudService.isUsableScope(result)) {
+        if (!CrudService.isUsableCrudScope(result)) {
             throw new ForbiddenException();
         }
         return result as Record<string, any>;
     }
 
     /** A non-empty filter with no `undefined` anywhere in it. */
-    private static isUsableScope(value: unknown, root = true): boolean {
+    private static isUsableCrudScope(value: unknown, root = true): boolean {
         if (value === undefined || typeof value === 'symbol' || typeof value === 'function') return false;
         if (value === null || typeof value !== 'object' || value instanceof Date) return !root;
-        if (Array.isArray(value)) return !root && value.every((item) => CrudService.isUsableScope(item, false));
+        if (Array.isArray(value)) return !root && value.every((item) => CrudService.isUsableCrudScope(item, false));
         const keys = Object.keys(value as object);
         if (keys.length === 0) return false;
         return keys.every((key) => {
             const item = (value as any)[key];
             if ((key === '$and' || key === '$or') && !(Array.isArray(item) && item.length > 0)) return false;
-            return CrudService.isUsableScope(item, false);
+            return CrudService.isUsableCrudScope(item, false);
         });
     }
 
     /** Restrict a read to the scope. Call it last, after the read hooks. */
-    private async restrictRead(builder: SelectQueryBuilder<T>, action: CrudActionsEnum): Promise<void> {
-        const scope = await this.resolveScope(action);
+    private async crudRestrictRead(builder: SelectQueryBuilder<T>, action: CrudActionsEnum): Promise<void> {
+        const scope = await this.crudScopeFor(action);
         if (scope !== null) {
             FindQueryBuilder.restrict(this.repository, builder, scope);
         }
     }
 
     /** The values a scope pins root columns to (`{ orgId: 7 }`, `{ orgId: { $eq: 7 } }`). */
-    private scopeValues(scope: Record<string, any> | null): Partial<T> {
+    private crudScopeValues(scope: Record<string, any> | null): Partial<T> {
         const values: Record<string, any> = {};
         for (const [key, raw] of Object.entries(scope ?? {})) {
             const value = raw && typeof raw === 'object' && !(raw instanceof Date) && Object.keys(raw).length === 1 && '$eq' in raw ? raw.$eq : raw;
@@ -486,7 +489,7 @@ export class CrudService<T extends BaseEntity> {
     }
 
     /** `403` unless every one of these saved rows is inside the scope. */
-    private async assertInScope(manager: EntityManager, ids: ID[], scope: Record<string, any> | null): Promise<void> {
+    private async crudAssertInScope(manager: EntityManager, ids: ID[], scope: Record<string, any> | null): Promise<void> {
         if (scope === null || ids.length === 0) return;
         const repository = manager.getRepository<T>(this.repository.target);
         const primaryKey = this.repository.metadata.primaryColumns[0].propertyName;
@@ -575,7 +578,7 @@ export class CrudService<T extends BaseEntity> {
         if (!data || Object.keys(data).length === 0) {
             throw new BadRequestException('No data provided for insert.');
         }
-        const scope = await this.resolveScope(CrudActionsEnum.CREATE);
+        const scope = await this.crudScopeFor(CrudActionsEnum.CREATE);
         if (scope === false) {
             throw new ForbiddenException();
         }
@@ -591,7 +594,7 @@ export class CrudService<T extends BaseEntity> {
         filteredData = await this.beforeCreate(filteredData, undefined, context);
 
         // What the scope pins is written last, so neither the body nor a hook names another value.
-        Object.assign(filteredData, this.scopeValues(scope));
+        Object.assign(filteredData, this.crudScopeValues(scope));
 
         const primaryKey = this.repository.metadata.primaryColumns[0].propertyName;
         const entity = this.repository.create(filteredData);
@@ -599,7 +602,7 @@ export class CrudService<T extends BaseEntity> {
             ? await this.repository.save(entity as unknown as T, saveOptions)
             : await this.repository.manager.transaction(async (manager) => {
                 const row: any = await manager.save(entity as unknown as T, saveOptions);
-                await this.assertInScope(manager, [row[primaryKey]], scope);
+                await this.crudAssertInScope(manager, [row[primaryKey]], scope);
                 return row;
             });
 
@@ -629,7 +632,7 @@ export class CrudService<T extends BaseEntity> {
         ..._others: any[]
     ): Promise<T[]> {
         const reloaded = await this.repository.manager.transaction(async (manager) => {
-            const scope = await this.resolveScope(CrudActionsEnum.CREATE_MANY);
+            const scope = await this.crudScopeFor(CrudActionsEnum.CREATE_MANY);
             if (scope === false) {
                 throw new ForbiddenException();
             }
@@ -641,7 +644,7 @@ export class CrudService<T extends BaseEntity> {
             for (const item of data.bulk) {
                 let row = await this.beforeSave(this.prepareCreateData(item), undefined, context);
                 row = await this.beforeCreate(row, undefined, context);
-                bulk.push(Object.assign(row, this.scopeValues(scope)));
+                bulk.push(Object.assign(row, this.crudScopeValues(scope)));
             }
 
             const entities = manager.create(this.repository.target as any, bulk);
@@ -654,7 +657,7 @@ export class CrudService<T extends BaseEntity> {
             // connection are deprecated in pg and removed in pg@9.
             const primaryKey = this.repository.metadata.primaryColumns[0].propertyName;
             const ids = savedEntities.map((saved: any) => saved[primaryKey]);
-            await this.assertInScope(manager, ids, scope);
+            await this.crudAssertInScope(manager, ids, scope);
             const found = await manager.find(this.repository.target as any, {
                 where: { [primaryKey]: In(ids) },
             }) as T[];
@@ -703,7 +706,7 @@ export class CrudService<T extends BaseEntity> {
                 parsedOptions,
                 async (qb) => {
                     await this.beforeFindMany(qb, query);
-                    await this.restrictRead(qb, CrudActionsEnum.FIND_MANY);
+                    await this.crudRestrictRead(qb, CrudActionsEnum.FIND_MANY);
                     return qb;
                 },
             );
@@ -713,7 +716,7 @@ export class CrudService<T extends BaseEntity> {
 
         let builder = queryBuilder.build(parsedOptions);
         builder = await this.beforeFindMany(builder, query);
-        await this.restrictRead(builder, CrudActionsEnum.FIND_MANY);
+        await this.crudRestrictRead(builder, CrudActionsEnum.FIND_MANY);
         queryBuilder.finalize(builder);
         const [items, total] = await builder.getManyAndCount();
 
@@ -743,7 +746,7 @@ export class CrudService<T extends BaseEntity> {
                 parsedOptions,
                 async (qb) => {
                     await this.beforeFindMany(qb, query);
-                    await this.restrictRead(qb, CrudActionsEnum.FIND_ALL);
+                    await this.crudRestrictRead(qb, CrudActionsEnum.FIND_ALL);
                     return qb;
                 },
             );
@@ -754,7 +757,7 @@ export class CrudService<T extends BaseEntity> {
 
         let builder = queryBuilder.build(parsedOptions);
         builder = await this.beforeFindMany(builder, query);
-        await this.restrictRead(builder, CrudActionsEnum.FIND_ALL);
+        await this.crudRestrictRead(builder, CrudActionsEnum.FIND_ALL);
         queryBuilder.finalize(builder);
         return builder.getMany();
     }
@@ -765,7 +768,7 @@ export class CrudService<T extends BaseEntity> {
      * point alongside the `beforeFindMany` hook).
      */
     protected createFindQueryBuilder(): FindQueryBuilder<T> {
-        return new FindQueryBuilder(this.repository, { closedRelations: this.hasScope() });
+        return new FindQueryBuilder(this.repository, { closedRelations: this.crudHasScope() });
     }
 
     /**
@@ -775,7 +778,7 @@ export class CrudService<T extends BaseEntity> {
      * aggregate requests as well.
      */
     protected createAggregateQueryBuilder(): AggregateQueryBuilder<T> {
-        return new AggregateQueryBuilder(this.repository, { closedRelations: this.hasScope() });
+        return new AggregateQueryBuilder(this.repository, { closedRelations: this.crudHasScope() });
     }
 
     /**
@@ -816,7 +819,7 @@ export class CrudService<T extends BaseEntity> {
         let queryBuilder = this.createFindQueryBuilder();
         let query = queryBuilder.build(parsedOptions);
         query = await this.beforeCounts(query, request);
-        await this.restrictRead(query, CrudActionsEnum.COUNTS);
+        await this.crudRestrictRead(query, CrudActionsEnum.COUNTS);
         queryBuilder.assertOrderKeys(query);
 
         let result: ICountsResult = {
@@ -848,8 +851,8 @@ export class CrudService<T extends BaseEntity> {
         // Normalize and validate groupByKey
         const groupKeys = Array.isArray(groupByKey) ? uniq(groupByKey) : [groupByKey];
         // Hidden columns can't be grouped on: the groups would list their values.
-        const invalidKeys = groupKeys.filter(key => !this.groupableColumn(key));
-        const validColumns = this.repository.metadata.columns.map(col => col.propertyName).filter(name => this.groupableColumn(name));
+        const invalidKeys = groupKeys.filter(key => !this.crudGroupableColumn(key));
+        const validColumns = this.repository.metadata.columns.map(col => col.propertyName).filter(name => this.crudGroupableColumn(name));
 
         if (invalidKeys.length) {
             throw new BadRequestException(`Invalid groupByKey: ${invalidKeys.join(', ')}. Valid columns are: ${validColumns.join(', ')}`);
@@ -864,7 +867,7 @@ export class CrudService<T extends BaseEntity> {
         query.select(countSql, 'count');
         addSums();
         groupKeys.forEach(key => {
-            const column = this.groupableColumn(key)!.column!;
+            const column = this.crudGroupableColumn(key)!.column!;
             const sql = `${escape(query.alias)}.${escape(column.databaseName)}`;
             query.addSelect(sql, key);
             query.addGroupBy(sql);
@@ -898,7 +901,7 @@ export class CrudService<T extends BaseEntity> {
         if (sum === undefined || sum === null || sum === '') return [];
         const names = uniq((Array.isArray(sum) ? sum : String(sum).split(',')).map((s) => String(s).trim()).filter(Boolean));
         return names.map((name) => {
-            const field = this.groupableColumn(name);
+            const field = this.crudGroupableColumn(name);
             if (!field || field.valueType !== 'number') {
                 throw new BadRequestException(`Invalid sum column: '${name}' (must be a numeric column)`);
             }
@@ -907,7 +910,7 @@ export class CrudService<T extends BaseEntity> {
     }
 
     /** A visible column of the root entity itself (not embedded, not through a relation). */
-    private groupableColumn(name: string) {
+    private crudGroupableColumn(name: string) {
         const field = resolveField(this.repository.metadata, name);
         const ok = field.kind === 'column' && !field.hidden && field.relations.length === 0 && !field.column!.embeddedMetadata;
         return ok ? field : undefined;
@@ -948,7 +951,7 @@ export class CrudService<T extends BaseEntity> {
         });
 
         builder = await this.beforeFindOne(builder, { id, ...query });
-        await this.restrictRead(builder, CrudActionsEnum.FIND_ONE);
+        await this.crudRestrictRead(builder, CrudActionsEnum.FIND_ONE);
         queryBuilder.assertOrderKeys(builder);
 
         const results = await builder.getOne();
@@ -985,12 +988,12 @@ export class CrudService<T extends BaseEntity> {
         const context: CrudSaveContext<T> = { action: CrudActionsEnum.UPDATE, oldData };
         data = await this.beforeSave(data, undefined, context);
         data = await this.beforeUpdate(data, oldData, context);
-        const scope = await this.resolveScope(CrudActionsEnum.UPDATE);
+        const scope = await this.crudScopeFor(CrudActionsEnum.UPDATE);
         // Pinned again after the hooks: the save always targets the loaded row, and
         // keeps what the scope pins (a row cannot be moved out of the caller's scope).
         const entity = this.repository.create({
             ...data,
-            ...this.scopeValues(scope || null),
+            ...this.crudScopeValues(scope || null),
             id: oldData?.id,
         } as DeepPartial<T>);
         if (scope === null) {
@@ -998,7 +1001,7 @@ export class CrudService<T extends BaseEntity> {
         } else {
             await this.repository.manager.transaction(async (manager) => {
                 await manager.save(entity);
-                await this.assertInScope(manager, [oldData.id], scope || null);
+                await this.crudAssertInScope(manager, [oldData.id], scope || null);
             });
         }
 
@@ -1049,13 +1052,13 @@ export class CrudService<T extends BaseEntity> {
                 newData = await this.beforeSave(newData, undefined, context);
                 newData = await this.beforeUpdate(newData, oldData as T, context);
 
-                const scope = await this.resolveScope(CrudActionsEnum.UPDATE_MANY);
+                const scope = await this.crudScopeFor(CrudActionsEnum.UPDATE_MANY);
                 await manager.save(this.repository.create({
                     ...newData,
-                    ...this.scopeValues(scope || null),
+                    ...this.crudScopeValues(scope || null),
                     id: oldData?.id,
                 } as DeepPartial<T>));
-                await this.assertInScope(manager, [(oldData as any).id], scope || null);
+                await this.crudAssertInScope(manager, [(oldData as any).id], scope || null);
 
                 const updated = await manager.findOne(this.repository.target as any, {
                     where,
@@ -1338,7 +1341,7 @@ export class CrudService<T extends BaseEntity> {
         action: CrudActionsEnum,
     ): Promise<FindOptionsWhere<T>> {
         const where = await this.beforeMutate(this.parseFindOptions(criteria), action);
-        const scope = await this.resolveScope(action);
+        const scope = await this.crudScopeFor(action);
         if (scope === null) {
             return where;
         }

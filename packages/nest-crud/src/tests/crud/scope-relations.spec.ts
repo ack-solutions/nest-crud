@@ -50,7 +50,7 @@ type User = { id: number; personId?: string; mode?: 'member' | 'admin-member' | 
 @Injectable()
 class BoardService extends CrudService<Board> {
     constructor(@InjectRepository(Board) r: Repository<Board>) { super(r); }
-    protected scope({ request, action }: CrudScopeContext): any {
+    protected crudScope({ request, action }: CrudScopeContext): any {
         const user: User | undefined = request?.user;
         if (!user) return CrudScope.none;
         switch (user.mode) {
@@ -70,7 +70,7 @@ class BoardService extends CrudService<Board> {
 @Injectable()
 class PersonService extends CrudService<Person> {
     constructor(@InjectRepository(Person) r: Repository<Person>) { super(r); }
-    protected scope(): any { return { 'watching.archived': false }; }                     // many-to-many, inverse side
+    protected crudScope(): any { return { 'watching.archived': false }; }                     // many-to-many, inverse side
 }
 
 @Crud({ entity: Board, path: 'boards' } as any)

@@ -12,7 +12,7 @@ import { CrudActionsEnum, CrudScope, CrudScopeContext } from '../../lib/interfac
 import { CrudService } from '../../lib/service/crud-service';
 
 /**
- * `CrudService.scope()`: one developer-written rule for every read and write. Runs on
+ * `CrudService.crudScope()`: one developer-written rule for every read and write. Runs on
  * sql.js always, and on real databases when a URL is given (own `sc_*` tables).
  */
 @Entity('sc_project')
@@ -35,13 +35,13 @@ const userOf = (req: any): User | undefined => req?.user;
 
 @Injectable()
 class ProjectService extends CrudService<Project> {
-    /** Set by a test to return something unusable from scope(). */
+    /** Set by a test to return something unusable from crudScope(). */
     broken: { value: any } | null = null;
     hook: ((qb: SelectQueryBuilder<Project>) => SelectQueryBuilder<Project>) | null = null;
 
     constructor(@InjectRepository(Project) repo: Repository<Project>) { super(repo); }
 
-    protected scope({ request, action }: CrudScopeContext): any {
+    protected crudScope({ request, action }: CrudScopeContext): any {
         if (this.broken) return this.broken.value;
         const user = userOf(request);
         if (!user) return CrudScope.none;
@@ -59,7 +59,7 @@ class ProjectService extends CrudService<Project> {
 class TaskService extends CrudService<Task> {
     toMany = false;
     constructor(@InjectRepository(Task) repo: Repository<Task>) { super(repo); }
-    protected scope({ request }: CrudScopeContext): any {
+    protected crudScope({ request }: CrudScopeContext): any {
         const user = userOf(request);
         if (!user) return CrudScope.none;
         if (this.toMany) return { 'project.tasks.title': 'x' };

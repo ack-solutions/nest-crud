@@ -71,14 +71,14 @@ own skill (`npx @ackplus/nest-crud-request add-skill`).
 - An unknown or hidden field in `where`/`order`/`relations` is a `400`, by design.
 - Query too long for a URL: `CrudMethodOverrideModule.forRoot()` (see "Large queries" in the docs).
 
-## Tenant / row scoping — one `scope()` on the service
+## Tenant / row scoping — one `crudScope()` on the service
 
-`scope()` applies to every read **and** write (lists, find-one, counts, aggregates,
+`crudScope()` applies to every read **and** write (lists, find-one, counts, aggregates,
 create, update, delete, restore, trash, bulk, reorder). Return a filter in the `where`
 language, built from the request:
 
 ```ts
-protected scope({ request, action }: CrudScopeContext) {
+protected crudScope({ request, action }: CrudScopeContext) {
   const user = request?.user;
   if (!user) return CrudScope.none;                  // nothing
   if (user.isPlatformAdmin) return CrudScope.all;    // explicit: everything
@@ -93,7 +93,7 @@ protected scope({ request, action }: CrudScopeContext) {
   a row that ends up outside the scope is rolled back with `403`.
 - May use hidden columns, to-one relation columns (`'project.orgId'`) and a direct
   to-many relation (`'memberships.userId'`, same-row semantics).
-- With a `scope()`, relations are closed to clients until listed in
+- With a `crudScope()`, relations are closed to clients until listed in
   `@Crud({ query: { allowedRelations: [...] } })` (`['*']` opens all).
 - `request` is set for routes of a `@Crud()` controller. Elsewhere use
   `@UseInterceptors(CrudContextInterceptor)` or `CrudContext.run({ request }, fn)`.
@@ -143,8 +143,8 @@ protected scope({ request, action }: CrudScopeContext) {
 | Symptom | Cause |
 | --- | --- |
 | Counts ignore a filter | Sent `where`/`onlyDeleted` as root params; they belong inside `filter` |
-| Another tenant's row can be updated | Scope is only in read hooks; use `scope()` (or add `beforeMutate`) |
-| Every request answers `403` | `scope()` returned nothing, `{}` or a filter with `undefined`; return `CrudScope.all` / `CrudScope.none` on purpose |
+| Another tenant's row can be updated | Scope is only in read hooks; use `crudScope()` (or add `beforeMutate`) |
+| Every request answers `403` | `crudScope()` returned nothing, `{}` or a filter with `undefined`; return `CrudScope.all` / `CrudScope.none` on purpose |
 | Scope added in a read hook has no effect | The hook didn't return the query builder |
 | Bulk update hangs or hook sees old values | Hook used `this.repository` inside the bulk transaction; use `ctx.manager` |
 | Bulk request with hundreds of items accepted | No cap by default; set `maxBulkSize` |

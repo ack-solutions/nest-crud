@@ -55,7 +55,7 @@ class MemberService extends CrudService<Member> { constructor(@InjectRepository(
 class NoteService extends CrudService<Note> {
     constructor(@InjectRepository(Note) r: Repository<Note>) { super(r); }
     // A scope may use a relation the client is not allowed to.
-    protected scope(): any { return { 'member.level': { $gte: 0 } }; }
+    protected crudScope(): any { return { 'member.level': { $gte: 0 } }; }
 }
 class TeamService extends CrudService<Team> { constructor(@InjectRepository(Team) r: Repository<Team>) { super(r); } }
 class CounterService extends CrudService<any> { constructor(@InjectRepository(Counter) r: Repository<any>) { super(r); } }

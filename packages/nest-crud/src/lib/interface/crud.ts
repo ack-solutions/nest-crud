@@ -36,7 +36,7 @@ export interface CrudQueryOptions {
      * The relations in `relations` above are always allowed.
      *
      * Omitted: every relation that is not hidden. **Except** on a controller whose
-     * service defines a `scope()`: there, no relation is open until it is listed,
+     * service defines a `crudScope()`: there, no relation is open until it is listed,
      * because a relation leads to rows of another entity, which that scope does not
      * cover. `['*']` opens every relation.
      */
@@ -112,7 +112,7 @@ export type ListResponse<T> = PaginationResponse<T>;
 export type FindAllResponse<T> = T[];
 
 /**
- * What `CrudService.scope()` may return besides a filter.
+ * What `CrudService.crudScope()` may return besides a filter.
  *
  * - `CrudScope.all`: no restriction. It has to be returned on purpose: returning
  *   nothing, or a filter with a missing value, denies access.

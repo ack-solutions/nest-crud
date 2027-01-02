@@ -18,7 +18,7 @@ export const Crud = (options: CrudOptions) => (target: any): void => {
     }
 
     Controller(options.path || name)(target);
-    // The request of the route in progress, for CrudService.scope() and the hooks.
+    // The request of the route in progress, for CrudService.crudScope() and the hooks.
     UseInterceptors(CrudContextInterceptor)(target);
     CrudRoutesFactory.create(target, options);
 };
