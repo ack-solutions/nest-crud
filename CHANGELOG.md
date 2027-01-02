@@ -30,6 +30,11 @@ Published under the npm `beta` tag; `latest` stays 2.6.2. Use this instead of be
   narrows a joined relation or the selected columns was skipped when a request added
   `aggregates`, so the relation came back in full. Row filters were always applied. This
   affects every earlier version with aggregates. The hook now runs twice for such a list.
+- **Create and update answers no longer contain hidden fields.** `@CrudHidden()` /
+  `hiddenFields` were removed from every read, as documented, but the generated create,
+  update and bulk routes answered with the whole saved row. This affects every earlier
+  version. Hooks and the service's own return values still have the full row; a
+  controller's `visibleFields` are kept.
 - The minimum `qs` version has no known advisories.
 
 ### Fixed since 2.7.0-beta.1

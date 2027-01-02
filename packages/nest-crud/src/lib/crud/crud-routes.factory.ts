@@ -14,6 +14,7 @@ import { Validation } from './validation.helper';
 import { CrudActionsEnum, CrudOptions, CrudRoutesOptions, CrudValidationGroupsEnum, RouteOptionsWithName } from '../interface/crud';
 import { ID } from '../interface/typeorm';
 import { CrudConfigService } from '../service/crud-config.service';
+import { withoutHiddenFields } from '../helper/hidden-response';
 import { assertBulkSize } from '../helper/pagination-limit';
 
 /**
@@ -228,9 +229,9 @@ export class CrudRoutesFactory {
      * Creates handler for creating a single entity
      */
     protected createHandler(name: CrudActionsEnum) {
-        this.targetProto[name] = function create(dto: any) {
+        this.targetProto[name] = async function create(dto: any) {
             checkService(this);
-            return this.service.create(dto);
+            return withoutHiddenFields(await this.service.create(dto), R.getCrudOptions(this.constructor)?.visibleFields);
         };
     }
 
@@ -238,10 +239,10 @@ export class CrudRoutesFactory {
      * Creates handler for creating multiple entities in bulk
      */
     protected createManyHandler(name: CrudActionsEnum) {
-        this.targetProto[name] = function createMany(dto: any) {
+        this.targetProto[name] = async function createMany(dto: any) {
             checkService(this);
             assertBulkSize(dto?.bulk?.length ?? 0, R.getCrudOptions(this.constructor));
-            return this.service.createMany(dto);
+            return withoutHiddenFields(await this.service.createMany(dto), R.getCrudOptions(this.constructor)?.visibleFields);
         };
     }
 
@@ -253,9 +254,9 @@ export class CrudRoutesFactory {
      * Creates handler for updating a single entity by ID
      */
     protected updateHandler(name: CrudActionsEnum) {
-        this.targetProto[name] = function update(id: ID, dto: any) {
+        this.targetProto[name] = async function update(id: ID, dto: any) {
             checkService(this);
-            return this.service.update(id, dto);
+            return withoutHiddenFields(await this.service.update(id, dto), R.getCrudOptions(this.constructor)?.visibleFields);
         };
     }
 
@@ -263,10 +264,10 @@ export class CrudRoutesFactory {
      * Creates handler for updating multiple entities in bulk
      */
     protected updateManyHandler(name: CrudActionsEnum) {
-        this.targetProto[name] = function updateMany(dto: any) {
+        this.targetProto[name] = async function updateMany(dto: any) {
             checkService(this);
             assertBulkSize(dto?.bulk?.length ?? 0, R.getCrudOptions(this.constructor));
-            return this.service.updateMany(dto);
+            return withoutHiddenFields(await this.service.updateMany(dto), R.getCrudOptions(this.constructor)?.visibleFields);
         };
     }
 
