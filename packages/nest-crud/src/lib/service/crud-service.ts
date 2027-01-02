@@ -713,6 +713,7 @@ export class CrudService<T extends BaseEntity> {
                     await this.crudRestrictRead(qb, CrudActionsEnum.FIND_MANY);
                     return qb;
                 },
+                (qb) => this.beforeFindMany(qb, query),
             );
         }
 
@@ -753,6 +754,7 @@ export class CrudService<T extends BaseEntity> {
                     await this.crudRestrictRead(qb, CrudActionsEnum.FIND_ALL);
                     return qb;
                 },
+                (qb) => this.beforeFindMany(qb, query),
             );
             return items;
         }

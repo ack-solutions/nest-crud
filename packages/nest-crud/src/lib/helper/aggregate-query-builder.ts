@@ -43,10 +43,13 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
      * `beforeFindMany` scoping the non-aggregate path uses, so tenant/visibility
      * guards are enforced here too. It must mutate the passed query builder (the
      * standard `andWhere(...)` pattern); its return value isn't swapped in.
+     * @param readHook The read hook alone, applied to the Phase-2 load as well: a hook
+     * may narrow the joined relations or the selected columns, not only the rows.
      */
     async getManyAndCount(
         options: IFindManyOptions,
         scopeInner?: (qb: SelectQueryBuilder<T>) => Promise<SelectQueryBuilder<T>> | SelectQueryBuilder<T>,
+        readHook?: (qb: SelectQueryBuilder<T>) => Promise<SelectQueryBuilder<T>> | SelectQueryBuilder<T>,
     ): Promise<{ items: T[]; total: number }> {
         const meta = this.repository.metadata;
         const pkProp = meta.primaryColumns[0].propertyName;
@@ -77,6 +80,17 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
 
         // SELECT pk
         inner.select(`${q(inner.alias)}.${q(pkDb)}`, 'pk');
+
+        // Collapse any join fan-out (a row filter's join, or one a hook added), which
+        // would multiply pk rows and inflate `total`. Scalar subqueries and root columns
+        // stay valid under GROUP BY the primary key on all three engines.
+        if (inner.expressionMap.joinAttributes.length) {
+            inner.groupBy(`${q(inner.alias)}.${q(pkDb)}`);
+        }
+
+        // The matching rows alone: enough for `total` unless HAVING needs the aggregates.
+        const rowsSql = inner.getQuery();
+        const rowsParams = inner.getParameters();
 
         // Compile each aggregate to a correlated scalar subquery.
         const compiled = (options.aggregates || []).map((spec) => helper.compileAggregate(spec));
@@ -133,16 +147,21 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
             inner.setParameters({ ...inner.getParameters(), ...aggParams });
         }
 
-        // Collapse any join fan-out; scalar subqueries and root columns stay valid
-        // under GROUP BY the primary key on all three engines. Also group when a
-        // scope hook ran, since it may have added a joined constraint that would
-        // otherwise multiply pk rows and inflate `total`.
-        if (joined || scopeInner) {
-            inner.groupBy(`${q(inner.alias)}.${q(pkDb)}`);
-        }
-
         const innerSql = inner.getQuery();
         const innerParams = inner.getParameters();
+
+        // When neither HAVING nor the order uses an aggregate, the page is known without
+        // them: cut it inside, so aggregates are computed for its rows, not for every row.
+        let pageSql = innerSql;
+        const pageFirst = !options.having && options.take !== undefined && !orderPlan.some((o) => aggAliases.has(o.alias));
+        if (pageFirst) {
+            if (orderPlan.length) {
+                inner.orderBy();
+                orderPlan.forEach((o) => inner.addOrderBy(q(o.alias), o.dir));
+                inner.addOrderBy(q('pk'), 'ASC');
+            }
+            pageSql = inner.limit(Number(options.take)).offset(Number(options.skip ?? 0)).getQuery();
+        }
 
         // ---- Compile HAVING once against the derived aggregate columns ----
         let havingQuery = '';
@@ -161,7 +180,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
 
         // ---- total = COUNT(*) over the derived table (with HAVING) ----
         const countQb = this.repository.manager.connection.createQueryBuilder();
-        countQb.select('COUNT(1)', 'cnt').from(`(${innerSql})`, 't').setParameters(innerParams);
+        countQb.select('COUNT(1)', 'cnt').from(`(${havingQuery ? innerSql : rowsSql})`, 't').setParameters(havingQuery ? innerParams : rowsParams);
         if (havingQuery) {
             countQb.andWhere(havingQuery, havingParams);
         }
@@ -170,7 +189,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
 
         // ---- page of { pk, ...aggregates } ----
         const pageQb = this.repository.manager.connection.createQueryBuilder();
-        pageQb.select(`t.${q('pk')}`, 'pk').from(`(${innerSql})`, 't').setParameters(innerParams);
+        pageQb.select(`t.${q('pk')}`, 'pk').from(`(${pageSql})`, 't').setParameters(innerParams);
         for (const c of compiled) {
             pageQb.addSelect(`t.${q(c.as)}`, c.as);
         }
@@ -184,10 +203,10 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         if (orderPlan.length) {
             pageQb.addOrderBy(`t.${q('pk')}`, 'ASC');
         }
-        if (options.take !== undefined) {
+        if (options.take !== undefined && !pageFirst) {
             pageQb.limit(Number(options.take));
         }
-        if (options.skip !== undefined) {
+        if (options.skip !== undefined && !pageFirst) {
             pageQb.offset(Number(options.skip));
         }
 
@@ -207,6 +226,9 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
             // soft-delete state so an onlyDeleted/withDeleted page still hydrates.
             withDeleted: true,
         });
+        if (readHook) {
+            await readHook(hydrate.getBuilder());
+        }
         const entities = await hydrate.getMany();
 
         const byId = new Map(entities.map((e) => [String((e as any)[pkProp]), e]));
@@ -245,7 +267,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         const { table, alias, condition } = helper.correlation(relation.propertyName);
         const quote = helper.getIdentifierQuote();
         const q = (id: string) => `${quote}${id}${quote}`;
-        return `SELECT ${q(alias)}.${q(field.column!.databaseName)} FROM ${q(table)} ${q(alias)} WHERE ${condition}`;
+        return `SELECT ${q(alias)}.${q(field.column!.databaseName)} FROM ${table} ${q(alias)} WHERE ${condition}`;
     }
 
     /**

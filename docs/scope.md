@@ -107,6 +107,10 @@ calls the service outside a controller is not restricted.
   relations whose rows belong to the same owner as the parent, or hide sensitive ones
   with `@CrudHidden()`. The same goes for aggregates over a relation and for child
   rows created by cascade in a create body.
+- A `beforeFindMany` hook that narrows a join limits which related rows are **loaded**, also
+  for a list with aggregates. It does not limit the aggregate itself: `count`, `min` or `max`
+  over that relation still see every related row. Hide the relation or leave it out of
+  `query.allowedRelations` when even that must not be known.
 - A scope rule can go through a **direct** to-many relation; a to-many relation behind
   another relation (`'project.members.userId'`) is refused with a clear error.
 - `crudScope()` can run more than once for one request. Keep it cheap, or cache what it

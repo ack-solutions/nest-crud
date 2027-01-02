@@ -20,6 +20,21 @@ Published under the npm `beta` tag; `latest` stays 2.6.2. Use this instead of be
   update. On MySQL a scoped delete, restore or update no longer reads every row of the
   scope first (200,000 rows: 122 ms to 5 ms for a single delete).
 - `counts` uses `COUNT(DISTINCT …)` only when a relation is joined.
+- **Aggregate lists are much faster.** Aggregates are computed for the rows of the page,
+  not for every row, unless the request sorts or filters (`having`) by one. 30,000 rows:
+  504 ms to 12 ms on PostgreSQL, 1,865 ms to 3 ms on MySQL.
+
+### Security
+
+- **`beforeFindMany` also applies to the rows an aggregate list loads.** A hook that
+  narrows a joined relation or the selected columns was skipped when a request added
+  `aggregates`, so the relation came back in full. Row filters were always applied. This
+  affects every earlier version with aggregates. The hook now runs twice for such a list.
+- The minimum `qs` version has no known advisories.
+
+### Fixed since 2.7.0-beta.1
+
+- Aggregates, `$exists` and sorting by a relation work for entities in another database schema.
 
 ## [2.7.0-beta.1] — 2027-01-02 (pre-release)
 
