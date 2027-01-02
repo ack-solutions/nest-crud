@@ -598,17 +598,18 @@ export class CrudService<T extends BaseEntity> {
 
         const primaryKey = this.repository.metadata.primaryColumns[0].propertyName;
         const entity = this.repository.create(filteredData);
-        const saved: any = scope === null
-            ? await this.repository.save(entity as unknown as T, saveOptions)
+        const byId = (row: any) => ({ [primaryKey]: row[primaryKey] }) as FindOptionsWhere<T>;
+        const createdEntity: T = scope === null
+            ? await this.repository.findOneByOrFail(byId(await this.repository.save(entity as unknown as T, saveOptions)))
             : await this.repository.manager.transaction(async (manager) => {
                 const row: any = await manager.save(entity as unknown as T, saveOptions);
+                const repository = manager.getRepository<T>(this.repository.target);
+                // The reload carries the scope, so finding the row is the check.
+                const found = await repository.findOneBy(this.crudWithinScope(byId(row), scope));
+                if (found) return found;
                 await this.crudAssertInScope(manager, [row[primaryKey]], scope);
-                return row;
+                return repository.findOneByOrFail(byId(row));
             });
-
-        const createdEntity = await this.repository.findOneByOrFail({
-            [primaryKey]: saved[primaryKey],
-        } as FindOptionsWhere<T>);
 
         await this.afterSave(createdEntity, null, filteredData);
         await this.afterCreate(createdEntity, null, filteredData);
@@ -657,10 +658,13 @@ export class CrudService<T extends BaseEntity> {
             // connection are deprecated in pg and removed in pg@9.
             const primaryKey = this.repository.metadata.primaryColumns[0].propertyName;
             const ids = savedEntities.map((saved: any) => saved[primaryKey]);
-            await this.crudAssertInScope(manager, ids, scope);
+            // The reload carries the scope: every row found means every row is inside it.
             const found = await manager.find(this.repository.target as any, {
-                where: { [primaryKey]: In(ids) },
+                where: this.crudWithinScope({ [primaryKey]: In(ids) } as FindOptionsWhere<T>, scope),
             }) as T[];
+            if (found.length < ids.length) {
+                await this.crudAssertInScope(manager, ids, scope);
+            }
             const byId = new Map(found.map((e: any) => [String(e[primaryKey]), e]));
             return savedEntities.map((saved: any) => byId.get(String(saved[primaryKey])) ?? saved) as T[];
         });
@@ -829,8 +833,10 @@ export class CrudService<T extends BaseEntity> {
         const sumColumns = this.resolveSumColumns(request?.sum);
         const escape = (name: string) => this.repository.manager.connection.driver.escape(name);
         // Database column names (not property names), quoted for the connected database.
-        // DISTINCT: a to-many relation joined for filtering must not count a row twice.
-        const countSql = `COUNT(DISTINCT ${escape(query.alias)}.${escape(this.repository.metadata.primaryColumns[0].databaseName)})`;
+        // DISTINCT only when something is joined: a to-many relation joined for filtering
+        // must not count a row twice, and without a join the plain count is cheaper.
+        const distinct = query.expressionMap.joinAttributes.length ? 'DISTINCT ' : '';
+        const countSql = `COUNT(${distinct}${escape(query.alias)}.${escape(this.repository.metadata.primaryColumns[0].databaseName)})`;
         const addSums = () => sumColumns.forEach(({ propertyName, databaseName }) => {
             query.addSelect(`COALESCE(SUM(${escape(query.alias)}.${escape(databaseName)}), 0)`, `sum_${propertyName}`);
         });
@@ -996,16 +1002,19 @@ export class CrudService<T extends BaseEntity> {
             ...this.crudScopeValues(scope || null),
             id: oldData?.id,
         } as DeepPartial<T>);
+        let result: T;
         if (scope === null) {
             await this.repository.save(entity);
+            result = await this.repository.findOne({ where }) as T;
         } else {
-            await this.repository.manager.transaction(async (manager) => {
+            result = await this.repository.manager.transaction(async (manager) => {
                 await manager.save(entity);
-                await this.crudAssertInScope(manager, [oldData.id], scope || null);
+                // `where` carries the scope, so a row it still finds is still inside.
+                const found = await manager.findOne<T>(this.repository.target, { where });
+                if (!found) await this.crudAssertInScope(manager, [oldData.id], scope || null);
+                return found as T;
             });
         }
-
-        const result = await this.repository.findOne({ where }) as T;
 
         await this.afterSave(result, oldData, data);
         await this.afterUpdate(result, oldData, data);
@@ -1058,11 +1067,12 @@ export class CrudService<T extends BaseEntity> {
                     ...this.crudScopeValues(scope || null),
                     id: oldData?.id,
                 } as DeepPartial<T>));
-                await this.crudAssertInScope(manager, [(oldData as any).id], scope || null);
 
+                // `where` carries the scope, so a row it still finds is still inside.
                 const updated = await manager.findOne(this.repository.target as any, {
                     where,
                 });
+                if (!updated) await this.crudAssertInScope(manager, [(oldData as any).id], scope || null);
 
                 if (updated) {
                     results.push({ updated: updated as T, oldData: oldData as T, newData });
@@ -1341,7 +1351,11 @@ export class CrudService<T extends BaseEntity> {
         action: CrudActionsEnum,
     ): Promise<FindOptionsWhere<T>> {
         const where = await this.beforeMutate(this.parseFindOptions(criteria), action);
-        const scope = await this.crudScopeFor(action);
+        return this.crudWithinScope(where, await this.crudScopeFor(action));
+    }
+
+    /** `where`, limited to the rows the scope allows. */
+    private crudWithinScope(where: FindOptionsWhere<T>, scope: Record<string, any> | false | null): FindOptionsWhere<T> {
         if (scope === null) {
             return where;
         }
@@ -1356,13 +1370,20 @@ export class CrudService<T extends BaseEntity> {
         const escape = (name: string) => this.repository.manager.connection.driver.escape(name);
         const inner = this.repository.createQueryBuilder(`scoped_${this.repository.metadata.targetName}`).withDeleted();
         FindQueryBuilder.restrict(this.repository, inner, scope);
+        const given = (where as any)[primary.propertyName];
+        // Known ids are repeated inside the subquery. It changes no result, but MySQL
+        // builds the subquery first: without them that is every row of the scope.
+        const ids = given instanceof FindOperator ? (given.type === 'in' ? given.value : undefined) : given;
+        const known = (Array.isArray(ids) ? ids : [ids]).filter((id) => ['string', 'number'].includes(typeof id));
+        if (known.length > 0 && known.length === (Array.isArray(ids) ? ids.length : 1) && !primary.transformer) {
+            inner.andWhere(`${inner.alias}.${primary.propertyName} IN (:...crud_scope_ids)`, { crud_scope_ids: known });
+        }
         const sql = inner.select(`${inner.alias}.${primary.propertyName}`, 'scoped_id').getQuery();
         // The extra SELECT level lets MySQL update a table it also reads in the subquery.
         const inScope = Raw(
             (column) => `${column} IN (SELECT ${escape('scoped_id')} FROM (${sql}) ${escape('in_scope')})`,
             inner.getParameters(),
         );
-        const given = (where as any)[primary.propertyName];
         return {
             ...(where as any),
             [primary.propertyName]: given === undefined

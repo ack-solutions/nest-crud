@@ -13,6 +13,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   the beta it no longer compiled and, if forced, answered `500` / `403` on every
   request. No released version had the `scope()` name. The internal helpers added in
   2.7 are prefixed `crud…` for the same reason.
+- **Scoped writes are faster.** The check that a saved row is inside the scope is part of
+  the reload that follows every save, so a scope adds no statement to a create or an
+  update. On MySQL a scoped delete, restore or update no longer reads every row of the
+  scope first (200,000 rows: 122 ms to 5 ms for a single delete).
+- `counts` uses `COUNT(DISTINCT …)` only when a relation is joined.
 
 ## [2.7.0-beta.1] — 2027-01-02 (pre-release)
 
