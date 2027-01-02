@@ -28,7 +28,10 @@ import { FindQueryBuilder } from './find-query-builder';
  */
 export class AggregateQueryBuilder<T extends ObjectLiteral> {
 
-    constructor(private readonly repository: Repository<T>) {}
+    constructor(
+        private readonly repository: Repository<T>,
+        private readonly options: { closedRelations?: boolean } = {},
+    ) {}
 
     /** True when the options request at least one aggregate. */
     static has(options?: IFindManyOptions): boolean {
@@ -53,7 +56,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         // The same filter step every other read uses (soft-delete flags, joins a
         // filter needs, where). Relations are joined here only when a row filter
         // refers to them, which keeps phase 1 light.
-        const find = new FindQueryBuilder(this.repository);
+        const find = new FindQueryBuilder(this.repository, this.options);
         const inner = find.getBuilder();
         const helper = find.getHelper();
         const quote = helper.getIdentifierQuote();
@@ -195,7 +198,7 @@ export class AggregateQueryBuilder<T extends ObjectLiteral> {
         const pageIds = pageRows.map((r) => r.pk);
 
         // ---- Phase 2: reload entities by pk, restore order, merge aggregates ----
-        const hydrate = new FindQueryBuilder(this.repository);
+        const hydrate = new FindQueryBuilder(this.repository, this.options);
         hydrate.build({
             where: { [pkProp]: { $in: pageIds } },
             relations: options.relations,
