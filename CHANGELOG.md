@@ -6,7 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for the results that change.
+See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for the results that change,
+and [docs/COMPATIBILITY-2.7.md](./docs/COMPATIBILITY-2.7.md) for the measured comparison with 2.6.1 / 2.6.2.
 
 ### Added
 
@@ -18,6 +19,11 @@ See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for
   never "everything". It is applied after the client's filter and after the read hooks,
   so neither can widen it. A service without `scope()` behaves as before.
   See [Scope](./docs/scope.md).
+- A scope rule may go through a direct to-many relation, one-to-many or many-to-many
+  (`{ 'memberships.userId': user.id }`), with same-row semantics. Writes check the
+  scope in the statement that changes the row. On a controller whose service defines
+  `scope()`, relations are closed to clients until listed in `query.allowedRelations`.
+- Many-to-many relations work in `$exists` and in aggregates (they were refused).
 - `visibleFields`: a controller may show (and filter on) a field that `hiddenFields` or
   `@CrudHidden()` hides for the entity, for example an admin controller beside a
   public one. `hiddenFields` itself is unchanged: it hides the field for the entity on

@@ -8,7 +8,7 @@ export default defineConfig({
   base: '/nest-crud/',
   lastUpdated: true,
   cleanUrls: true,
-  srcExclude: ['README.md', 'ROADMAP.md', 'ARCHITECTURE-PLAN.md'],
+  srcExclude: ['README.md', 'ROADMAP.md', 'ARCHITECTURE-PLAN.md', 'COMPATIBILITY-2.7.md'],
   themeConfig: {
     nav: [
       { text: 'Getting started', link: '/getting-started' },
