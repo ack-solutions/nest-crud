@@ -1,9 +1,9 @@
 # nest-crud — Architecture plan (after 2.6.0)
 
-Status: **direction approved 2027-01-01**. Phase 0 is implemented (2.6.1); later
-phases are not, unless a section says so. Written from a review of the whole codebase
-at 2.6.0. Where implementation shows a simpler or safer way than this document
-describes, the document is updated and the reason recorded in section 8.
+Status: **Phases 0, 1 and 2 are implemented.** 2.6.1 and 2.6.2 are published; the
+Phase 2 core is merged and unpublished (proposed as 2.7.0). Section 9 is the review of
+where things stand; section 8 records every place the implementation differs from the
+proposal below, and why. Phases 3 to 6 are not started.
 
 Design principle for every feature below: the package supplies the mechanism and a
 sensible default; the application supplies the rules. Nothing assumes a tenant column,
@@ -388,3 +388,102 @@ Not planned: a raw-SQL custom filter, a query-strategy setting, per-feature plug
 | 1 | Full Jest suite on NestJS 12 | Moved to Phase 2 | Tried two ways. Compiling NestJS's ES modules to CommonJS inside Jest fails on its use of `import.meta`. Jest's native ES-module mode does load NestJS 12; the suite then stops on two CommonJS habits in our own source (named imports from `lodash`, `require('pluralize')`). `lodash` is used for three one-line functions, so Phase 2 removes the dependency and replaces the `require`, after which the latest-stack job can run the full suite. |
 | 1 | A Swagger document snapshot | Not added | The oldest and latest stacks run different Swagger majors, which produce different documents. The smoke test builds the document on each stack instead. |
 | 0 | B2: apply a DTO's ungrouped rules in addition to the action's group | A DTO is validated without a group unless it declares groups itself | class-validator cannot combine "rules without a group" and "rules of this group" in one pass, and its whitelist depends on the group, so two passes cannot be merged safely. Choosing by whether the DTO uses groups needs no merging and matches class-validator's own documented rules. |
+
+## 9. Review after Phase 2 (2027-01-02)
+
+### What the core is now
+
+```
+HTTP request
+  └─ CrudContextInterceptor        request + the controller's @Crud options, for the whole call
+       └─ generated / custom handler
+            └─ CrudService method
+                 ├─ FindQueryBuilder.filter()      one "which rows match" step for every read
+                 │    ├─ resolveField()            the only walk of entity metadata
+                 │    └─ coerceFilterValue()       values by column type
+                 ├─ read hooks
+                 ├─ scope()  → FindQueryBuilder.restrict()   outermost condition, fails closed
+                 └─ finalize() / execute
+            writes: beforeMutate → scope as a subquery in the write's own WHERE → verify saved rows in scope
+```
+
+| Plan item | Status |
+|---|---|
+| B1, B2, B5 (page limit, DTO validation, counts hook) | fixed, 2.6.1 |
+| C1–C6 (client builders) | fixed, 2.6.1 |
+| NestJS 10 peer range | fixed, 2.6.2 |
+| 3.1 resolver, 3.2 values, 3.3 filter step, 3.4 scope | merged |
+| B3 bulk validation without a DTO | merged |
+| B4 hidden fields | merged, differently: `hiddenFields` stays entity-wide, `visibleFields` added |
+| B6, B7 ignored options, `validation: false` | merged |
+| B8 order tie-breaker | merged (sorted lists only) |
+| B9 inherited handlers; method named like a trash route | merged (both were reproduced first) |
+| B10 Swagger id types | merged |
+
+### Security review of the scope
+
+Checked by tests on sql.js, MySQL 8.4 and PostgreSQL 16, on three stacks:
+
+| Vector | Result |
+|---|---|
+| Client filter, `$or`, hidden scope column | cannot widen |
+| Read hook using `where()` / `orWhere()` | cannot widen (everything before the scope is bracketed) |
+| Missing rule: `undefined`, `null`, `{}`, `undefined` inside the filter, empty `$or` | `403`, nothing written |
+| Update / delete / restore / trash / reorder of a row outside the scope | `404` or skipped |
+| A row that leaves the scope between the check and the write | not written (the write's own WHERE carries the scope) |
+| A rule through a to-many relation (one-to-many, many-to-many from either side) | same-row semantics, no duplicate rows |
+| Relations on a controller whose service has a scope | closed until listed |
+| Create or update that lands outside the scope (single and bulk) | rolled back, `403` |
+| `beforeMutate`, `beforeSave`, `beforeCreate`, `beforeUpdate` setting other values | scope is applied after them |
+| Trash flags (`withDeleted`, `onlyDeleted`) | scoped |
+| Concurrent requests | each keeps its own request |
+| Call with no request | gets what the rule gives a missing user |
+
+Not covered by the scope, by design, and what controls it instead:
+
+| Gap | Control today | Possible next step |
+|---|---|---|
+| Rows loaded through a relation, including nested paths (`task → assignee → assignee.projects`) | Closed by default for a scoped service; opened per relation with `query.allowedRelations`; `@CrudHidden()` | Apply the related entity's own `scope()` to the join |
+| Rows counted or summed by an aggregate or `$exists` over a relation | same | same |
+| Child rows created by cascade in a create body | none | validate children against their entity's scope |
+| A to-many relation behind another relation inside a scope rule (a direct one works) | refused with an error | Phase 4 relation filters |
+| Code that uses `this.repository` directly | none; outside the package | — |
+
+### Remaining weaknesses in the code
+
+- `CrudService` still assembles the counts SQL itself (on top of the shared filter step).
+- `crud-routes.factory.ts` and `swagger.helper.ts` describe each action in four separate
+  `switch` blocks; `createBulkDto` / `updateBulkDto` are near-duplicates with ~200 lines
+  of example payloads.
+- Entities declared with `EntitySchema` (no decorators) are not supported by the DTO and
+  Swagger builders, which read decorator metadata.
+- `reflection.helper.ts` imports two internal NestJS paths (`@nestjs/common/constants`,
+  `…/route-paramtypes.enum`). They exist in NestJS 10, 11 and 12 (CI proves it) but are
+  not public API.
+- `scope()` may run several times per request.
+- The client's copy of the wire types is still maintained by hand.
+- The example app does not show `scope()` yet.
+
+None of these changes a result for a user; they are maintenance cost.
+
+### Version: 2.7.0, not 3.0.0
+
+Nothing was removed from the public API (`src/index.ts` exports are a superset of
+2.6.2), no option changed meaning, and an app that defines none of the new options and
+sends well-formed requests gets the same answers. Every observable change is either a
+documented behaviour that did not work before, or a request that used to fail in the
+database and now fails with a `400`. They are listed under "Upgrading to 2.7" in
+`MIGRATION.md`. That is a minor release by semantic versioning.
+
+Because the list is long, publish `2.7.0-beta.1` first (the workflow publishes a
+`-beta` tag under the `beta` dist-tag, so `latest` stays 2.6.2), try it in a real
+application, then publish 2.7.0.
+
+### Decisions
+
+1. Publish `2.7.0-beta.1`, then 2.7.0.
+2. Related-entity scope (each entity's rule following it into joins): not built.
+   Relations of a scoped service are closed until listed instead (section 8). It can
+   still be added later without changing that default.
+
+The measured comparison with 2.6.1 / 2.6.2 is in [COMPATIBILITY-2.7.md](./COMPATIBILITY-2.7.md).
