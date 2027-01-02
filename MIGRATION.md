@@ -135,6 +135,8 @@ Also in 2.7:
 | `select` / `messages` / `debug` / `query.relations` on a controller | ignored | applied as documented |
 | a controller method named `restore` / `deleteFromTrash` / `restoreMany` / `deleteFromTrashMany`, with `softDelete` off | exposed as that route | not a route (turn `softDelete` on, or add your own `@Put()` to keep it) |
 | Swagger: ids | always "string, uuid" | a number for numeric keys, plain text for other keys |
+| a hidden field (`@CrudHidden()` / `hiddenFields`) in the answer of create, update and their bulk routes | returned | left out, as in every read (a controller's `visibleFields` are kept; hooks still get the whole row) |
+| a `beforeFindMany` hook that narrows a joined relation, on a list with `aggregates` | skipped for the loaded relation | applied (the hook runs twice for such a list) |
 
 `hiddenFields` keeps its meaning (the field is hidden for the entity everywhere). New:
 `visibleFields` shows a hidden field on one controller.

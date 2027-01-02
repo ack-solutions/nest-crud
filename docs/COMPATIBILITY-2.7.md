@@ -16,8 +16,9 @@ Written 2027-01-02. Method, data and how to repeat it: [`tools/compat`](../tools
 - **Old clients keep working against the new server.** The only client query whose
   result changes is "a text column equals the word `true`", which now matches.
 - **New clients work against the old server**: all 37 queries answer `200` on 2.6.2.
-- Recommendation: **2.7.0**, after a second beta that renames the new hook (see
-  "Audit of real applications"). Reasoning at the end.
+- **Final run with 2.7.0** (after the two security fixes): the same differences, plus one:
+  the hidden `password` field is no longer in the answers of create and update (8 requests).
+- Recommendation: **2.7.0**. Reasoning at the end.
 
 ## API surface
 
@@ -98,7 +99,17 @@ These never appear for an app that did not set the option.
 
 **Change:** review these options if you set them; remove any you did not mean.
 
-### 5. Not visible in the comparison, still changed
+### 5. Hidden fields in the answer of a write
+
+Create, update and their bulk routes answered with the whole saved row, including fields
+hidden with `@CrudHidden()` / `hiddenFields`, which the documentation says are never
+returned. They are now left out. Nothing else in those answers changes.
+
+- **Security:** closes an exposure present in every earlier version.
+- **Who is affected:** a client that read a hidden field from such an answer. **Change:**
+  list the field in that controller's `visibleFields`.
+
+### 6. Not visible in the comparison, still changed
 
 | Change | Before | New | Who is affected |
 |---|---|---|---|
@@ -111,7 +122,7 @@ These never appear for an app that did not set the option.
 | `lodash` dependency | installed | removed | an app importing `lodash` without declaring it |
 | Every `@Crud()` controller | | has `CrudContextInterceptor` | none (it only stores the request) |
 
-### 6. New, and only when used
+### 7. New, and only when used
 
 `crudScope()`, `visibleFields`, `query.allowedRelations`. One rule comes with `crudScope()`:
 on a controller whose service defines it, relations are closed to clients until listed
@@ -187,5 +198,18 @@ What would justify 3.0.0 instead: if you know of applications that depend on an 
 case the same code can be published as 3.0.0 with this document as its migration guide;
 no code would differ.
 
-Safest path either way: publish `2.7.0-beta.1` (npm `beta` tag; `latest` stays 2.6.2),
-run your own applications against it, then publish 2.7.0.
+Two pre-releases were published and tested in a real application first; see the next section.
+
+## Test in a real application
+
+A property-management system on 2.5.2 (NestJS API with 36 CRUD controllers, two React
+portals, a Flutter app) was moved to the 2.7 pre-release. Its tenant code was kept, and
+no application code was changed.
+
+| Check | Result |
+|---|---|
+| Old and new package side by side on one database, four roles, every CRUD route with the queries its clients send | all 2,497 successful answers identical; a relation that does not exist answers `400` instead of `500` |
+| SQL statements for 295 typical requests | the same number in both |
+| Create, update, delete, restore; attempts on another tenant's row | same results; refused in both |
+| A hook that hides some related people, on a request with `aggregates` | 2.5.2 showed them, 2.7 does not |
+| Calls and saved fields of the released mobile app | all still accepted |
