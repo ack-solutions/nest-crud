@@ -119,7 +119,23 @@ export class CrudConfigService {
         },
     };
 
+    /** Options that only make sense on a controller; setting them globally does nothing. */
+    private static readonly controllerOnly = ['entity', 'name', 'path', 'dto', 'softDelete', 'select', 'hiddenFields', 'visibleFields'];
+    private static warned = new Set<string>();
+
+    /**
+     * Set defaults for every `@Crud()` controller: `routes`, `maxPerPage`,
+     * `maxBulkSize`, `messages`, `validation`, `query` and `debug`. A controller's own
+     * value wins. Except for `routes`, they are read per request, so it does not
+     * matter whether this runs before or after the controllers are declared.
+     */
     static load(config: Partial<CrudOptions> = {}) {
+        for (const key of Object.keys(config)) {
+            if (CrudConfigService.controllerOnly.includes(key) && !CrudConfigService.warned.has(key)) {
+                CrudConfigService.warned.add(key);
+                console.warn(`[NestCrud] '${key}' is a per-controller option and has no effect in the global config; set it in @Crud({ ${key} }).`);
+            }
+        }
         CrudConfigService.config = deepmerge(
             CrudConfigService.config,
             config,

@@ -26,7 +26,20 @@ export type RouteOptionsWithName = RouteOptions & { name: CrudActionsEnum };
 export type CrudRoutesOptions = Record<CrudActionsEnum, Partial<RouteOptions> | boolean>;
 
 export interface CrudQueryOptions {
+    /** Relations joined on every list and find-one of this controller, besides those a request asks for. */
     relations?: string[];
+    /**
+     * The relations a client may use on this controller: load them (`relations`),
+     * filter or sort by their columns, aggregate over them, or test `$exists`.
+     * Any other relation is refused like an unknown field (`400`). Listing a nested
+     * path (`'profile.addresses'`) also allows the paths leading to it (`'profile'`).
+     * The relations in `relations` above are always allowed.
+     *
+     * Omitted: every relation that is not hidden, as before. Set it on a controller
+     * whose service has a `scope()`: a relation leads to rows of another entity,
+     * which that scope does not cover.
+     */
+    allowedRelations?: string[];
 }
 
 /**
@@ -46,8 +59,21 @@ export interface CrudOptions {
     debug?: boolean;
     name?: string;
     path?: string;
+    /** The columns returned when a request sends no `select` (the primary key is always included). */
     select?: string[];
+    /**
+     * Columns / relations to hide for this entity. Like `@CrudHidden()`, it applies to
+     * the entity wherever it appears: on every controller and when it is loaded through
+     * a relation. To show a hidden field on one controller, list it in `visibleFields`
+     * there.
+     */
     hiddenFields?: string[];
+    /**
+     * Hidden fields (`@CrudHidden()` or another controller's `hiddenFields`) that
+     * **this** controller may return and filter on: `['taxId', 'owner.email']`.
+     * For an admin controller on an entity a public controller also serves.
+     */
+    visibleFields?: string[];
     /**
      * Maximum allowed `take` / `limit` per request for list queries (findMany and counts filter).
      * When omitted, uses `CrudConfigService.config.maxPageSize` or 5000.
@@ -67,7 +93,8 @@ export interface CrudOptions {
     softDelete?: boolean;
     /** Override delete/restore/reorder response messages (i18n). */
     messages?: CrudMessages;
-    validation?: ValidationPipeOptions;
+    /** Options of the body `ValidationPipe` of the write routes, or `false` to turn it off. */
+    validation?: ValidationPipeOptions | false;
     dto?: {
         create?: any;
         update?: any;

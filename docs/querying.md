@@ -239,7 +239,9 @@ export class User extends BaseEntity {
 }
 ```
 
-**2. Per controller, with `@Crud({ hiddenFields })`** (no entity change):
+**2. From a controller, with `@Crud({ hiddenFields })`** (no entity change; it still
+hides the field for the entity everywhere, and `visibleFields` on another controller
+shows it there):
 
 ```ts
 @Crud({ entity: User, hiddenFields: ['passwordHash'] })

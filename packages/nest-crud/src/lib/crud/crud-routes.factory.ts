@@ -738,7 +738,7 @@ export class CrudRoutesFactory {
                 break;
             }
             case 'createMany': {
-                const createManyDto = Validation.createBulkDto(this.options);
+                const createManyDto = Validation.createBulkDto(this.options, this.getWritableDto());
                 R.setRouteArgsTypes([createManyDto], this.targetProto, name);
                 break;
             }
@@ -748,7 +748,7 @@ export class CrudRoutesFactory {
                 break;
             }
             case 'updateMany': {
-                const updateManyDto = Validation.updateBulkDto(this.options);
+                const updateManyDto = Validation.updateBulkDto(this.options, this.getWritableDto());
                 R.setRouteArgsTypes([updateManyDto], this.targetProto, name);
                 break;
             }
@@ -894,7 +894,7 @@ export class CrudRoutesFactory {
      * @param name - Route name
      */
     protected setSwaggerPathParams(name: CrudActionsEnum) {
-        Swagger.setPathParamsForRoute(this.targetProto[name], name);
+        Swagger.setPathParamsForRoute(this.targetProto[name], name, this.entity);
     }
 
     /**

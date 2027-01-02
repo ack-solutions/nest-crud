@@ -11,13 +11,15 @@
 | `softDelete` | boolean | Enable soft-delete + the trash/restore routes. |
 | `maxPerPage` | number | Max page size for list queries (default 5000). `maxPageSize` is a legacy alias. |
 | `maxBulkSize` | number | Max items in one bulk request (create/update/delete/restore/trash many, reorder); larger requests get `400`. Unlimited by default. Also settable globally. |
-| `select` | string[] | Default columns to select when the request doesn't specify `select`. |
-| `hiddenFields` | string[] | Columns/relations to hide from the entire query surface (never selected, rejected in `where`/`order`/`aggregates`). Per-controller alternative to the [`@CrudHidden()`](./querying.md#hiding-sensitive-fields) decorator. |
-| `query.relations` | string[] | Relations always joined for this controller. |
-| `messages` | object | Override response messages (i18n) — `{ deleted, noItemsToDelete, restored, reordered, notFound }`. `notFound` is the text of every 404. |
-| `validation` | ValidationPipeOptions \| false | Options for the per-route `ValidationPipe`, or `false` to disable generated validation. |
+| `select` | string[] | Columns returned when the request sends no `select` (the primary key is always included). A request can still ask for other visible columns. |
+| `hiddenFields` | string[] | Columns / relations to hide for this entity: never returned, and refused in `where` / `order` / `aggregates` / `relations`. Like [`@CrudHidden()`](./querying.md#hiding-sensitive-fields) it applies to the entity **everywhere**: on every controller and when the entity is loaded through a relation. |
+| `visibleFields` | string[] | Hidden fields that **this** controller may return and filter on (`['taxId', 'owner.email']`), for example an admin controller on an entity a public controller also serves. |
+| `query.relations` | string[] | Relations joined on every list and find-one of this controller, besides those a request asks for. |
+| `query.allowedRelations` | string[] | The only relations a client may load, filter or sort by, aggregate over or test with `$exists`; any other is a `400`. A nested entry (`'profile.addresses'`) also allows the path to it. Omitted: every visible relation. See [Scope → Limits](./scope.md#limits). |
+| `messages` | object | Override response messages (i18n) — `{ deleted, noItemsToDelete, restored, reordered, notFound }`, for this controller or globally. `notFound` is the text of every 404. |
+| `validation` | ValidationPipeOptions \| false | Options of the body `ValidationPipe` of the write routes, merged over the global ones; `false` turns it off. |
 | `dto.create` / `dto.update` | class | Custom request-body DTOs. When omitted, a DTO derived from the entity (minus `id`/timestamps) is used. |
-| `debug` | boolean | Verbose query logging (also toggled by the `NEST_CRUD_DEBUG` env var). |
+| `debug` | boolean | Verbose query logging for this controller (or globally; also the `NEST_CRUD_DEBUG` env var). |
 
 ### `routes`
 
@@ -72,15 +74,23 @@ one-element list). `restoreMany` takes its ids in the body (`{ "ids": [...] }`).
 ## Hiding sensitive fields
 
 `hiddenFields` (and the `@CrudHidden()` entity decorator) remove columns or
-relations from the generated query surface entirely — they're never returned,
-and naming one in `where` / `order` / `aggregates` / `relations` returns `400`,
-indistinguishable from an unknown field. This is a recently added security
-control; the full behaviour table and examples live in
+relations from the generated query surface entirely: they're never returned, and
+naming one in `where` / `order` / `aggregates` / `relations` returns `400`,
+indistinguishable from an unknown field. Both apply to the **entity**, wherever it is
+served: every controller on it, and any controller that loads it through a relation.
+A controller that must show such a field lists it in `visibleFields`. The full
+behaviour table and examples live in
 [Querying → Hiding sensitive fields](./querying.md#hiding-sensitive-fields).
 
 ```ts
 @Crud({ entity: User, path: 'users', hiddenFields: ['passwordHash', 'auditLogs'] })
 export class UserController {
+  constructor(public service: UserService) {}
+}
+
+// An admin controller on the same entity that may show one of them:
+@Crud({ entity: User, path: 'admin/users', visibleFields: ['auditLogs'] })
+export class AdminUserController {
   constructor(public service: UserService) {}
 }
 ```
@@ -135,11 +145,16 @@ CrudConfigService.load({ maxPerPage: 1000 });
 
 Per-controller `@Crud({ ... })` options always override these globals.
 
-::: tip Call order
-`maxPerPage` and `messages` are read per request, so they apply no matter when you
-load them. Global **`routes`** overrides are read when each `@Crud()` decorator runs
-(at import time), so load them **before** your CRUD controllers are imported — e.g.
+::: tip What can be global
+`routes`, `maxPerPage`, `maxBulkSize`, `messages`, `validation`, `query` and `debug`.
+All except `routes` are read per request, so they apply no matter when you load them.
+Global **`routes`** overrides are read when each `@Crud()` decorator runs (at import
+time), so load them **before** your CRUD controllers are imported, for example
 `forRoot` at the top of your root module's `imports`.
+
+`entity`, `path`, `name`, `dto`, `softDelete`, `select`, `hiddenFields` and
+`visibleFields` belong to one controller; in the global config they do nothing and a
+warning is logged.
 :::
 
 ## See also

@@ -1,4 +1,6 @@
-import { ValidationPipe, ValidationPipeOptions } from '@nestjs/common';
+import { ArgumentMetadata, PipeTransform, ValidationPipe, ValidationPipeOptions } from '@nestjs/common';
+
+import { CrudConfigService } from '../service/crud-config.service';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayNotEmpty, IsNotEmpty, IsArray, IsBoolean, IsNumber, IsOptional, IsString, Min, ValidateNested, getMetadataStorage as getValidationMetadataStorage } from 'class-validator';
@@ -104,10 +106,61 @@ class ManyConditionDto {
 
 
 
+/**
+ * The primary key of an entity class, as its decorators declare it: its property name
+ * and whether ids are UUIDs, numbers or other text. Read at decoration time, before
+ * TypeORM has built its metadata.
+ */
+export function entityPrimaryKey(entity: any): { name: string; kind: 'uuid' | 'number' | 'string' } {
+    try {
+        const storage = getMetadataArgsStorage();
+        const inChain = (target: any) => {
+            for (let t: any = entity; t && t !== Function.prototype; t = Object.getPrototypeOf(t)) {
+                if (t === target) return true;
+            }
+            return false;
+        };
+        const column = storage.columns.find((c) => c.options?.primary && inChain(c.target));
+        if (column) {
+            const strategy = storage.generations.find((g) => g.propertyName === column.propertyName && inChain(g.target))?.strategy;
+            const type = column.options?.type;
+            const kind = strategy === 'uuid' || type === 'uuid'
+                ? 'uuid'
+                : strategy || type === Number || (typeof type === 'string' && /int|serial|numeric|decimal/i.test(type))
+                    ? 'number'
+                    : 'string';
+            return { name: column.propertyName, kind };
+        }
+    } catch { /* fall through */ }
+    return { name: 'id', kind: 'uuid' };
+}
+
+/** How a list of ids of this entity is documented and checked. */
+function idList(entity: any) {
+    const { kind } = entityPrimaryKey(entity);
+    return {
+        word: kind === 'uuid' ? 'a valid UUID' : kind === 'number' ? 'a number' : 'the id of a record',
+        docs: {
+            type: kind === 'number' ? Number : String,
+            ...(kind === 'uuid' ? { format: 'uuid' } : {}),
+            example: kind === 'uuid'
+                ? ['123e4567-e89b-12d3-a456-426614174000', '123e4567-e89b-12d3-a456-426614174001']
+                : kind === 'number' ? [1, 2] : ['a', 'b'],
+        },
+        /** Text ids are checked as text; numeric ids may arrive as numbers or as text. */
+        each: (kind === 'number' ? (() => undefined) : IsString({ each: true })) as PropertyDecorator,
+    };
+}
+
 export class Validation {
 
     /**
      * The body pipe of a generated write route.
+     *
+     * Its options are the controller's `validation` merged over the global one, read
+     * when the first request arrives (a global config is usually loaded after the
+     * controllers are declared). `validation: false`, on the controller or globally,
+     * turns it off.
      *
      * Without a custom DTO the body is the entity, and the `create` / `update`
      * validation group selects which of its rules apply. A custom DTO (`dto.create` /
@@ -116,12 +169,23 @@ export class Validation {
      * which is how DTOs are normally written. A DTO that does use groups keeps the
      * group behaviour (rules without a group then need `always: true`).
      */
-    static getValidationPipe(options: ValidationPipeOptions = {}, group?: CrudValidationGroupsEnum, dto?: any): ValidationPipe {
+    static getValidationPipe(own: ValidationPipeOptions | false | undefined, group?: CrudValidationGroupsEnum, dto?: any): PipeTransform {
         const grouped = !dto || Validation.usesGroups(dto);
-        return new ValidationPipe({
-            ...options,
-            groups: group && grouped ? [group] : undefined,
-        });
+        let pipe: ValidationPipe | null | undefined;
+        return {
+            transform(value: any, metadata: ArgumentMetadata) {
+                if (pipe === undefined) {
+                    const shared = CrudConfigService.config.validation;
+                    const off = own === false || (own === undefined && shared === false);
+                    pipe = off ? null : new ValidationPipe({
+                        ...(shared || {}),
+                        ...(own || {}),
+                        groups: group && grouped ? [group] : undefined,
+                    });
+                }
+                return pipe ? pipe.transform(value, metadata) : value;
+            },
+        };
     }
 
     /** Whether any validation rule declared on `dto` (or a class it extends) names a group. */
@@ -357,13 +421,15 @@ export class Validation {
     }
 
     /* istanbul ignore else */
-    static createBulkDto<T = any>(options: Partial<CrudOptions>): any {
+    static createBulkDto<T = any>(options: Partial<CrudOptions>, writable?: any): any {
         /* istanbul ignore else */
         if (!isFalse(options.validation)) {
             const hasDto = options.dto?.create != null;
             const groups = !hasDto ? [CrudValidationGroupsEnum.CREATE] : undefined;
             const always = hasDto ? true : undefined;
-            const Model = hasDto ? options.dto?.create : options.entity.type;
+            // Without a DTO the items are the same class as a single create body, so a
+            // bulk item is checked exactly like a single one.
+            const Model = hasDto ? options.dto?.create : writable;
 
 
             class BulkDtoImpl {
@@ -484,37 +550,25 @@ export class Validation {
     }
 
 
-    static updateBulkDto<T = any>(options: Partial<CrudOptions>): any {
+    static updateBulkDto<T = any>(options: Partial<CrudOptions>, writable?: any): any {
         /* istanbul ignore else */
         if (!isFalse(options.validation)) {
             const hasDto = options.dto?.update != null;
             const groups = !hasDto ? [CrudValidationGroupsEnum.UPDATE] : undefined;
             const always = hasDto ? true : undefined;
-            const Base = hasDto ? options.dto?.update : options.entity.type;
+            const Base = hasDto ? options.dto?.update : writable;
 
             // Each item is the update DTO **plus a required id**: bulk update finds its
             // rows by `item.id`, but an update DTO usually has no `id` (the single
             // route takes it from the address), so a `whitelist` pipe stripped or
             // refused it and nothing could be updated.
-            const primary = (() => {
-                try {
-                    const columns = getMetadataArgsStorage().columns.filter((c) => c.options?.primary);
-                    for (let t: any = options.entity; t && t !== Function.prototype; t = Object.getPrototypeOf(t)) {
-                        const found = columns.find((c) => c.target === t);
-                        if (found) return found;
-                    }
-                } catch { /* fall through */ }
-                return undefined;
-            })();
-            const primaryKey: string = primary?.propertyName ?? 'id';
+            const primary = entityPrimaryKey(options.entity);
+            const primaryKey = primary.name;
             // Swagger needs an explicit type: the property is added at run time, so
             // there is no design-time type to read (and a missing one breaks the document).
-            const idType = primary?.options?.type;
-            const numericId = idType === Number || (typeof idType === 'string' && /int|serial/i.test(idType));
-            // Only when an update DTO is configured; without one the items stay untyped,
-            // as before.
+            const numericId = primary.kind === 'number';
             let Model: any = Base;
-            if (hasDto && typeof Base === 'function') {
+            if (typeof Base === 'function') {
                 class BulkItemImpl extends (Base as new () => any) {}
                 IsNotEmpty({ always: true })(BulkItemImpl.prototype, primaryKey);
                 ApiProperty({ type: numericId ? Number : String, description: 'Id of the record to update' })(BulkItemImpl.prototype, primaryKey);
@@ -668,14 +722,14 @@ export class Validation {
     static createDeleteManyDto(options: Partial<CrudOptions>): any {
         /* istanbul ignore else */
         if (!isFalse(options.validation)) {
+            const ids = idList(options.entity);
             class DeleteManyImpl {
 
                 @ApiPropertyOptional({
-                    description: 'Array of entity IDs to delete. Each ID should be a valid UUID. Either ids or where condition must be provided.',
-                    format: 'uuid',
+                    description: `Array of entity IDs to delete. Each ID should be ${ids.word}.`,
                     isArray: true,
-                    example: ['123e4567-e89b-12d3-a456-426614174000', '123e4567-e89b-12d3-a456-426614174001'],
-                    type: [String]
+                    ...ids.docs,
+                    type: [ids.docs.type],
                 })
                 @IsOptional()
                 // Coerce a scalar to a one-element array. `ids` is read from the query,
@@ -687,45 +741,6 @@ export class Validation {
                 @IsArray()
                 ids?: string[];
 
-                // @ApiPropertyOptional({
-                //     description: `Where conditions to filter records for deletion. Supports the same filtering syntax as findMany. Either ids or where condition must be provided. When both are provided, records matching either condition will be deleted. ${docsLink('query-operators')}`,
-                //     examples: {
-                //         simpleFilter: {
-                //             summary: 'Simple filter',
-                //             description: 'Delete records matching simple conditions',
-                //             value: { status: 'inactive', archived: true }
-                //         },
-                //         complexFilter: {
-                //             summary: 'Complex filter',
-                //             description: 'Delete records using complex conditions',
-                //             value: {
-                //                 $or: [
-                //                     { status: 'deleted' },
-                //                     { archived: true, createdAt: { $lt: '2020-01-01' } }
-                //                 ]
-                //             }
-                //         },
-                //         jsonString: {
-                //             summary: 'JSON string format',
-                //             description: 'Where condition as JSON string',
-                //             value: '{"status":"inactive","archived":true}'
-                //         }
-                //     },
-                //     oneOf: [
-                //         {
-                //             type: 'string',
-                //             description: 'JSON string representation of where conditions',
-                //             example: '{"status":"inactive"}'
-                //         },
-                //         {
-                //             type: 'object',
-                //             description: 'Object representation of where conditions',
-                //             additionalProperties: true
-                //         }
-                //     ]
-                // })
-                // @IsOptional()
-                // where?: any;
 
             }
             Object.defineProperty(DeleteManyImpl, 'name', {
@@ -749,22 +764,17 @@ export class Validation {
     static createReorderDto(options: Partial<CrudOptions>): any {
         /* istanbul ignore else */
         if (!isFalse(options.validation)) {
+            const ids = idList(options.entity);
             class ReorderImpl {
 
                 @ApiProperty({
-                    description: `Array of entity IDs in the desired order. The order of IDs in this array determines the new order of the entities. All IDs must be valid UUIDs. ${docsLink('reorder')}`,
-                    type: String,
+                    description: `Array of entity IDs in the desired order. The order of IDs in this array determines the new order of the entities. Each ID should be ${ids.word}. ${docsLink('reorder')}`,
                     isArray: true,
-                    example: [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '123e4567-e89b-12d3-a456-426614174001',
-                        '123e4567-e89b-12d3-a456-426614174002'
-                    ],
-                    format: 'uuid'
+                    ...ids.docs,
                 })
                 @IsArray()
                 @ArrayNotEmpty()
-                @IsString({ each: true })
+                @(ids.each)
                 ids: string[];
 
             }
@@ -780,21 +790,17 @@ export class Validation {
     static createRestoreManyDto(options: Partial<CrudOptions>): any {
         /* istanbul ignore else */
         if (!isFalse(options.validation)) {
+            const ids = idList(options.entity);
             class RestoreManyImpl {
 
                 @ApiProperty({
-                    description: `Array of soft-deleted entity IDs to restore. Each ID should be a valid UUID. Only soft-deleted records can be restored. Requires softDelete to be enabled on the entity. ${docsLink('soft-delete')}`,
-                    type: String,
+                    description: `Array of soft-deleted entity IDs to restore. Each ID should be ${ids.word}. Only soft-deleted records can be restored. Requires softDelete to be enabled on the entity. ${docsLink('soft-delete')}`,
                     isArray: true,
-                    example: [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '123e4567-e89b-12d3-a456-426614174001'
-                    ],
-                    format: 'uuid'
+                    ...ids.docs,
                 })
                 @IsArray()
                 @ArrayNotEmpty()
-                @IsString({ each: true })
+                @(ids.each)
                 ids: string[];
 
             }

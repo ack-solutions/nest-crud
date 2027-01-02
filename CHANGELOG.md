@@ -18,9 +18,29 @@ See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for
   never "everything". It is applied after the client's filter and after the read hooks,
   so neither can widen it. A service without `scope()` behaves as before.
   See [Scope](./docs/scope.md).
+- `visibleFields`: a controller may show (and filter on) a field that `hiddenFields` or
+  `@CrudHidden()` hides for the entity, for example an admin controller beside a
+  public one. `hiddenFields` itself is unchanged: it hides the field for the entity on
+  every controller and through relations.
+- `query.allowedRelations`: the only relations a client may load, filter or sort by,
+  aggregate over or test with `$exists` on a controller. For controllers whose service
+  has a `scope()`, since a relation leads to rows that scope does not cover.
 - `CrudContext` and `CrudContextInterceptor`: the HTTP request of the route in
   progress, available to `scope()` and the hooks without being passed through every
   method. Every `@Crud()` controller sets it.
+
+### Fixed
+
+- **Options that were accepted and ignored now work:** `messages` on a controller,
+  `select` (default columns), `debug`, `query.relations` (always-joined relations),
+  `validation: false`, and a global `validation`, `query` or `debug`. A per-controller
+  option placed in the global config (`softDelete`, `dto`, …) logs a warning.
+- **Bulk create / update without a DTO validate their items** like the single routes
+  validate a body; a bulk update item needs its id.
+- **Swagger describes ids from the entity's primary key**: a number for numeric keys,
+  plain text for other keys, a UUID only for UUID keys. Lists of numeric ids are no
+  longer required to be text.
+- `$exists` on a hidden relation is refused like any hidden field.
 
 ### Changed
 

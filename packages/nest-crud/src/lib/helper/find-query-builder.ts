@@ -130,7 +130,11 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
             this.builder.setFindOptions(findOptions);
 
             this.buildSelect(options.select);
-            this.filter(options);
+            // The controller's always-joined relations come first; a request's own
+            // entry for the same relation (select, where, join type) replaces it.
+            const always = this.helper.defaultRelations;
+            const asked = options.relations;
+            this.filter(always ? { ...options, relations: [...always, ...(Array.isArray(asked) ? asked : asked ? [asked] : [])] as any } : options);
 
             if (options.order) {
                 this.buildOrder(options.order);
@@ -172,6 +176,9 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
     private buildSelect(select?: string[]) {
         if (select !== undefined && select !== null && !(Array.isArray(select) && select.every((f) => typeof f === 'string'))) {
             throw new BadRequestException('Invalid select: expected an array of field names');
+        }
+        if (!select || select.length === 0) {
+            select = this.helper.defaultSelect; // the controller's default, if it has one
         }
         if (!select || select.length === 0) {
             // Default projection excludes hidden columns.

@@ -2,6 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import { EntityMetadata, ObjectLiteral, Repository, SelectQueryBuilder } from 'typeorm';
 import { AggregateSpec } from '../types';
 import { getHiddenFields } from '../decorator/crud-hidden.decorator';
+import { CrudContext } from './crud-context';
+import { CrudConfigService } from '../service/crud-config.service';
 
 /** TypeORM's column / relation metadata, without a deep import into its internals. */
 type ColumnMetadata = EntityMetadata['columns'][number];
@@ -70,7 +72,13 @@ export function valueTypeOf(column: ColumnMetadata | undefined): FieldValueType 
  * - `owner.fullName`      → a column reached through relations (alias `owner`)
  * - `profile.addresses`   → a relation (alias `profile_addresses`)
  */
-export function resolveField(root: EntityMetadata, path: string, rootAlias: string = root.targetName): ResolvedField {
+export function resolveField(
+    root: EntityMetadata,
+    path: string,
+    rootAlias: string = root.targetName,
+    /** Paths a controller shows although they are hidden elsewhere (`visibleFields`). */
+    visible?: ReadonlySet<string>,
+): ResolvedField {
     const result: ResolvedField = {
         path, kind: 'unknown', relations: [], metadata: root, alias: rootAlias, toMany: false, hidden: false, valueType: 'other',
     };
@@ -84,7 +92,10 @@ export function resolveField(root: EntityMetadata, path: string, rootAlias: stri
 
     for (let i = 0; i < parts.length; i++) {
         const rest = parts.slice(i).join('.');
-        if (hiddenHere.has(parts[i]) || hiddenHere.has(rest)) {
+        if (
+            (hiddenHere.has(parts[i]) || hiddenHere.has(rest)) &&
+            !(visible && (visible.has(parts.slice(0, i + 1).join('.')) || visible.has(path)))
+        ) {
             result.hidden = true;
         }
 
@@ -131,8 +142,14 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
     public readonly entityColumns: string[];
     public readonly entityPrimaryColumns: string[];
 
-    /** Hidden columns/relations on the root entity (`@CrudHidden()` / `hiddenFields`). */
-    public readonly hiddenRootFields: Set<string>;
+    /** The controller's `visibleFields`: hidden elsewhere, shown here. */
+    private readonly visible?: ReadonlySet<string>;
+    /** The controller's (or global) `query.allowedRelations`; undefined = all. */
+    private readonly allowedRelations?: string[];
+    /** The controller's (or global) `query.relations`: always joined. */
+    public readonly defaultRelations?: string[];
+    /** The controller's default `select`, used when a request sends none. */
+    public readonly defaultSelect?: string[];
 
     private readonly resolved = new Map<string, ResolvedField>();
 
@@ -145,14 +162,32 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         this.dbType = metadata.connection.options.type;
         this.entityColumns = metadata.columns.map((c) => (c.embeddedMetadata ? c.propertyPath : c.propertyName));
         this.entityPrimaryColumns = metadata.columns.filter((c) => c.isPrimary).map((c) => c.propertyName);
-        this.hiddenRootFields = getHiddenFields(metadata.target);
+
+        // What the controller handling this request configured. A service called
+        // outside a route has none: then only the entity-wide rules apply.
+        const options = CrudContext.get()?.options;
+        if (options?.entity === undefined || options.entity === metadata.target) {
+            this.visible = options?.visibleFields?.length ? new Set(options.visibleFields) : undefined;
+            this.defaultSelect = options?.select?.length ? options.select : undefined;
+            const query = { ...CrudConfigService.config.query, ...options?.query };
+            this.defaultRelations = query.relations?.length ? query.relations : undefined;
+            this.allowedRelations = query.allowedRelations && [...query.allowedRelations, ...(this.defaultRelations ?? [])];
+        }
     }
 
-    /** {@link resolveField} for this query's entity (cached for the query). */
+    /** {@link resolveField} for this query's entity, with the controller's rules (cached for the query). */
     public resolve(field: string): ResolvedField {
         let found = this.resolved.get(field);
         if (!found) {
-            found = resolveField(this.repository.metadata, field, this.rootAlias);
+            found = resolveField(this.repository.metadata, field, this.rootAlias, this.visible);
+            // A relation that is not on the controller's list is treated as hidden.
+            if (this.allowedRelations && found.relations.length && !found.hidden) {
+                const relationPath = field.split('.').slice(0, found.relations.length).join('.');
+                const allowed = this.allowedRelations.some((entry) => entry === relationPath || entry.startsWith(`${relationPath}.`));
+                if (!allowed) {
+                    found = { ...found, hidden: true };
+                }
+            }
             this.resolved.set(field, found);
         }
         return found;
@@ -240,21 +275,12 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
 
     /** Root entity columns minus hidden ones — the default (no explicit select) projection. */
     public get visibleColumns(): string[] {
-        return this.hiddenRootFields.size
-            ? this.entityColumns.filter((col) => !this.hiddenRootFields.has(col))
-            : this.entityColumns;
+        return this.entityColumns.filter((col) => !this.resolve(col).hidden);
     }
 
     /** Non-hidden columns of a related entity reached at `relationPath`. */
     public visibleRelationColumns(relationPath: string, columns: string[]): string[] {
-        const hidden = this.relationHiddenFields(relationPath);
-        return hidden.size ? columns.filter((col) => !hidden.has(col)) : columns;
-    }
-
-    /** Hidden columns/relations declared on the entity at the end of `relationPath`. */
-    public relationHiddenFields(relationPath: string): Set<string> {
-        const found = this.resolve(relationPath);
-        return found.kind === 'relation' ? getHiddenFields(found.metadata.target) : new Set<string>();
+        return columns.filter((col) => !this.resolve(`${relationPath}.${col}`).hidden);
     }
 
     /**
