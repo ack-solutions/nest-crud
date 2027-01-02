@@ -4,7 +4,10 @@ All notable changes to `@ackplus/nest-crud` and `@ackplus/nest-crud-request` are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.7.0-beta.1] — 2027-01-02 (pre-release)
+
+Published under the npm `beta` tag for integration testing; `latest` stays 2.6.2.
+`npm install @ackplus/nest-crud@beta`
 
 See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for the results that change,
 and [docs/COMPATIBILITY-2.7.md](./docs/COMPATIBILITY-2.7.md) for the measured comparison with 2.6.1 / 2.6.2.
