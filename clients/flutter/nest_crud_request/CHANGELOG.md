@@ -1,3 +1,8 @@
+## 2.7.0-beta.2
+
+- Pre-release aligned with `@ackplus/nest-crud` 2.7.0-beta.2 (server-side: the scope hook
+  is named `crudScope()`, scoped writes are faster). No changes to the Dart query builder.
+
 ## 2.7.0-beta.1
 
 - Pre-release aligned with `@ackplus/nest-crud` 2.7.0-beta.1 (server-side: filter values
