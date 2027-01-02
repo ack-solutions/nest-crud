@@ -1,7 +1,13 @@
+import { Controller, INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
+import request from 'supertest';
 import { Column, DataSource, Entity, ManyToOne, OneToMany, Repository } from 'typeorm';
 
 import { BaseEntity } from '../../lib/base-entity';
 import { CrudService } from '../../lib/service/crud-service';
+import { Crud } from '../../lib/decorator/crud.decorator';
+import { withoutHiddenFields } from '../../lib/helper/hidden-response';
 import { CrudHidden, addHiddenField, getHiddenFields } from '../../lib/decorator/crud-hidden.decorator';
 
 /**
@@ -142,5 +148,66 @@ describe('Hidden / sensitive field guard', () => {
             } as any);
             expect((items[0] as any).postCount).toBe(2);
         });
+    });
+});
+
+/** Reads never select a hidden field; a write loads the saved row whole, so its answer must drop it. */
+describe('hidden fields in the answer of a write', () => {
+    @Entity('hw_note')
+    class Note extends BaseEntity {
+        @Column() title: string;
+        @Column({ default: 'top-secret' }) @CrudHidden() secret: string;
+        @Column({ type: 'simple-json', nullable: true }) meta: any;
+    }
+    const seen: any[] = [];
+    class NoteService extends CrudService<Note> {
+        protected override async afterSave(row: Note) { seen.push(row.secret); return row; }
+    }
+    @Crud({ entity: Note, path: 'notes', name: 'note' } as any)
+    @Controller('notes')
+    class NoteController { constructor(readonly service: NoteService) {} }
+    @Crud({ entity: Note, path: 'admin-notes', name: 'admin-note', visibleFields: ['secret'] } as any)
+    @Controller('admin-notes')
+    class AdminNoteController { constructor(readonly service: NoteService) {} }
+    for (const target of [NoteController, AdminNoteController]) Reflect.defineMetadata('design:paramtypes', [NoteService], target);
+
+    let app: INestApplication;
+    beforeAll(async () => {
+        const module = await Test.createTestingModule({
+            imports: [TypeOrmModule.forRoot({ type: 'sqljs', entities: [Note], synchronize: true } as any), TypeOrmModule.forFeature([Note])],
+            controllers: [NoteController, AdminNoteController],
+            providers: [{ provide: NoteService, useFactory: (repo: any) => new NoteService(repo), inject: [getRepositoryToken(Note)] }],
+        }).compile();
+        app = module.createNestApplication();
+        await app.listen(0, '127.0.0.1');
+    });
+    afterAll(() => app.close());
+
+    it.each([['notes', undefined], ['admin-notes', 'top-secret']])('%s: create, update and their bulk forms', async (path, secret) => {
+        const http = request(app.getHttpServer());
+        seen.length = 0;
+        const created = await http.post(`/${path}`).send({ title: 'a', meta: { secret: 'json is not an entity' } }).expect(201);
+        const bulk = await http.post(`/${path}/bulk`).send({ bulk: [{ title: 'b' }] }).expect(201);
+        const updated = await http.put(`/${path}/${created.body.id}`).send({ title: 'c' }).expect(200);
+        const bulkUpdated = await http.put(`/${path}/bulk`).send({ bulk: [{ id: created.body.id, title: 'd' }] }).expect(200);
+        const rows = [created.body, bulk.body[0], updated.body, bulkUpdated.body[0]];
+        expect(rows.map((row) => row.title)).toEqual(['a', 'b', 'c', 'd']);
+        expect(rows.map((row) => row.secret)).toEqual([secret, secret, secret, secret]);
+        expect(created.body.meta).toEqual({ secret: 'json is not an entity' });
+        // The hooks still get the whole row.
+        expect(seen).toEqual(['top-secret', 'top-secret', 'top-secret', 'top-secret']);
+    });
+
+    it('related rows are cleaned, and the original objects stay as they are', () => {
+        const user = Object.assign(new SecureUser(), { name: 'A', passwordHash: 'x', posts: [Object.assign(new SecurePost(), { title: 't', draftNotes: 'n' })] });
+        (user.posts[0] as any).user = user;
+        const clean = withoutHiddenFields(user);
+        expect(clean).toBeInstanceOf(SecureUser);
+        expect(clean.passwordHash).toBeUndefined();
+        expect(clean.posts[0]).toMatchObject({ title: 't' });
+        expect('draftNotes' in clean.posts[0]).toBe(false);
+        expect(user.passwordHash).toBe('x');
+        expect(withoutHiddenFields(user, ['posts.draftNotes']).posts[0].draftNotes).toBe('n');
+        expect(withoutHiddenFields({ passwordHash: 'plain' })).toEqual({ passwordHash: 'plain' });
     });
 });

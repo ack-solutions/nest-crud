@@ -251,6 +251,6 @@ export class WhereQueryBuilder {
         const quote = this.helper.getIdentifierQuote();
         const wantExists = '$exists' in value ? value.$exists !== false : value.$notExists === false;
         const keyword = wantExists ? 'EXISTS' : 'NOT EXISTS';
-        return `${keyword} (SELECT 1 FROM ${quote}${table}${quote} ${quote}${alias}${quote} WHERE ${condition})`;
+        return `${keyword} (SELECT 1 FROM ${table} ${quote}${alias}${quote} WHERE ${condition})`;
     }
 }

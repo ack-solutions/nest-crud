@@ -300,7 +300,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
 
     /**
      * Build the pieces of a correlated scalar subquery for an aggregate over a
-     * single-level relation: the related table, a unique child alias, and the
+     * single-level relation: the related table (quoted), a unique child alias, and the
      * `child.fk = root.pk` join condition (derived from `RelationMetadata`).
      *
      * Supports to-one / one-to-many (FK on either side). Many-to-many is rejected
@@ -314,6 +314,12 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
 
         const quote = this.getIdentifierQuote();
         const q = (id: string) => `${quote}${id}${quote}`;
+        // A table in another schema (or database) keeps its prefix, each part quoted.
+        const tableOf = (metadata: EntityMetadata) => {
+            const { tableName, tablePath } = metadata;
+            const prefix = tablePath.endsWith(`.${tableName}`) ? tablePath.slice(0, -(tableName.length + 1)).split('.') : [];
+            return [...prefix, tableName].map(q).join('.');
+        };
         const alias = `agg_${relationPath.replace(/[^A-Za-z0-9_]/g, '_')}`;
         let condition: string;
 
@@ -329,7 +335,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
             }
             const link = `link_${alias}`;
             condition = `${q(alias)}.${q(toChild[0].referencedColumn!.databaseName)} IN (` +
-                `SELECT ${q(link)}.${q(toChild[0].databaseName)} FROM ${q(junction.tableName)} ${q(link)} ` +
+                `SELECT ${q(link)}.${q(toChild[0].databaseName)} FROM ${tableOf(junction)} ${q(link)} ` +
                 `WHERE ${q(link)}.${q(toRoot[0].databaseName)} = ${q(this.rootAlias)}.${q(toRoot[0].referencedColumn!.databaseName)})`;
         } else {
             // The FK lives on the child for one-to-many / inverse one-to-one; otherwise
@@ -353,7 +359,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         const deleteDate = relation.inverseEntityMetadata.deleteDateColumn;
         const live = deleteDate ? ` AND ${q(alias)}.${q(deleteDate.databaseName)} IS NULL` : '';
 
-        return { table: relation.inverseEntityMetadata.tableName, alias, condition: condition + live };
+        return { table: tableOf(relation.inverseEntityMetadata), alias, condition: condition + live };
     }
 
     /**
@@ -401,7 +407,7 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         const expr = fn === 'count' || fn === 'sum' ? `COALESCE(${inner}, 0)` : inner;
         // The subquery ends in its correlation WHERE; an optional per-aggregate
         // filter is appended (as ` AND (...)`) by the AggregateQueryBuilder.
-        const sql = `SELECT ${expr} FROM ${quote}${table}${quote} ${quote}${alias}${quote} WHERE ${condition}`;
+        const sql = `SELECT ${expr} FROM ${table} ${quote}${alias}${quote} WHERE ${condition}`;
         return { as: spec.as, sql, numeric: fn !== 'min' && fn !== 'max' ? true : field.valueType === 'number', alias, relationPath };
     }
 

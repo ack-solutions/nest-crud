@@ -121,7 +121,7 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
                     }
                     return { expr: `${quote}${alias}${quote}.${quote}${field.column!.databaseName}${quote}`, allowed: true, type: field.valueType };
                 });
-                queries.push(`EXISTS (SELECT 1 FROM ${quote}${table}${quote} ${quote}${alias}${quote} WHERE ${condition} AND (${part.query}))`);
+                queries.push(`EXISTS (SELECT 1 FROM ${table} ${quote}${alias}${quote} WHERE ${condition} AND (${part.query}))`);
                 Object.assign(params, part.params);
             }
             return { query: queries.join(' AND '), params };
