@@ -404,7 +404,7 @@ HTTP request
                  ├─ read hooks
                  ├─ scope()  → FindQueryBuilder.restrict()   outermost condition, fails closed
                  └─ finalize() / execute
-            writes: beforeMutate → scope (select ids) → write by id → verify saved rows in scope
+            writes: beforeMutate → scope as a subquery in the write's own WHERE → verify saved rows in scope
 ```
 
 | Plan item | Status |
@@ -430,6 +430,9 @@ Checked by tests on sql.js, MySQL 8.4 and PostgreSQL 16, on three stacks:
 | Read hook using `where()` / `orWhere()` | cannot widen (everything before the scope is bracketed) |
 | Missing rule: `undefined`, `null`, `{}`, `undefined` inside the filter, empty `$or` | `403`, nothing written |
 | Update / delete / restore / trash / reorder of a row outside the scope | `404` or skipped |
+| A row that leaves the scope between the check and the write | not written (the write's own WHERE carries the scope) |
+| A rule through a to-many relation (one-to-many, many-to-many from either side) | same-row semantics, no duplicate rows |
+| Relations on a controller whose service has a scope | closed until listed |
 | Create or update that lands outside the scope (single and bulk) | rolled back, `403` |
 | `beforeMutate`, `beforeSave`, `beforeCreate`, `beforeUpdate` setting other values | scope is applied after them |
 | Trash flags (`withDeleted`, `onlyDeleted`) | scoped |
@@ -440,11 +443,10 @@ Not covered by the scope, by design, and what controls it instead:
 
 | Gap | Control today | Possible next step |
 |---|---|---|
-| Rows loaded through a relation, including nested paths (`task → assignee → assignee.projects`) | `query.allowedRelations`, `@CrudHidden()` | Apply the related entity's own `scope()` to the join (see "Decisions") |
+| Rows loaded through a relation, including nested paths (`task → assignee → assignee.projects`) | Closed by default for a scoped service; opened per relation with `query.allowedRelations`; `@CrudHidden()` | Apply the related entity's own `scope()` to the join |
 | Rows counted or summed by an aggregate or `$exists` over a relation | same | same |
 | Child rows created by cascade in a create body | none | validate children against their entity's scope |
-| A to-many relation inside a scope rule | refused with an error | Phase 4 relation filters |
-| The moment between "select the rows" and "write them" | database constraints | a single statement where the database allows it |
+| A to-many relation behind another relation inside a scope rule (a direct one works) | refused with an error | Phase 4 relation filters |
 | Code that uses `this.repository` directly | none; outside the package | — |
 
 ### Remaining weaknesses in the code
@@ -480,8 +482,8 @@ application, then publish 2.7.0.
 ### Decisions
 
 1. Publish `2.7.0-beta.1`, then 2.7.0.
-2. Related-entity scope: when a relation is joined, should the package apply the
-   related entity's own `scope()` to that join automatically (each entity's rule
-   follows it wherever it is loaded)? It closes the relation gap without configuration,
-   but it needs a registry of services per entity and changes what joined relations
-   return for apps that adopt `scope()`. Not started; needs a yes or no before Phase 3.
+2. Related-entity scope (each entity's rule following it into joins): not built.
+   Relations of a scoped service are closed until listed instead (section 8). It can
+   still be added later without changing that default.
+
+The measured comparison with 2.6.1 / 2.6.2 is in [COMPATIBILITY-2.7.md](./COMPATIBILITY-2.7.md).
