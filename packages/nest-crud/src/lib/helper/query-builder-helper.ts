@@ -155,7 +155,9 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
 
     constructor(
         readonly repository: Repository<T>,
-        readonly builder: SelectQueryBuilder<T>
+        readonly builder: SelectQueryBuilder<T>,
+        /** The service has a `scope()`: relations are closed to clients unless listed. */
+        closedRelations = false,
     ) {
         const metadata = this.repository.metadata;
         this.rootAlias = builder.alias;
@@ -171,7 +173,12 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
             this.defaultSelect = options?.select?.length ? options.select : undefined;
             const query = { ...CrudConfigService.config.query, ...options?.query };
             this.defaultRelations = query.relations?.length ? query.relations : undefined;
-            this.allowedRelations = query.allowedRelations && [...query.allowedRelations, ...(this.defaultRelations ?? [])];
+            // `['*']` opens every relation. With no list, a controller whose service
+            // has a scope allows none: a relation leads to rows that scope does not cover.
+            const listed = query.allowedRelations ?? (closedRelations && options ? [] : undefined);
+            this.allowedRelations = listed && !listed.includes('*')
+                ? [...listed, ...(this.defaultRelations ?? [])]
+                : undefined;
         }
     }
 
@@ -304,28 +311,42 @@ export class QueryBuilderHelper<T extends ObjectLiteral> {
         if (!relation) {
             throw new BadRequestException(`Unknown relation '${relationPath}' for aggregate`);
         }
-        if (relation.isManyToMany) {
-            throw new BadRequestException(`Aggregates and $exists over many-to-many relations are not supported ('${relationPath}')`);
-        }
-
-        // The FK lives on the child for one-to-many / inverse one-to-one; otherwise
-        // it lives on the root (many-to-one / owning one-to-one).
-        const fkOnChild = relation.isOneToMany || relation.isOneToOneNotOwner;
-        const joinColumns = fkOnChild ? relation.inverseRelation?.joinColumns : relation.joinColumns;
-        if (!joinColumns || joinColumns.length === 0) {
-            throw new BadRequestException(`Cannot build an aggregate for relation '${relationPath}'`);
-        }
 
         const quote = this.getIdentifierQuote();
         const q = (id: string) => `${quote}${id}${quote}`;
         const alias = `agg_${relationPath.replace(/[^A-Za-z0-9_]/g, '_')}`;
-        const condition = joinColumns
-            .map((jc) => {
-                const childCol = fkOnChild ? jc.databaseName : jc.referencedColumn!.databaseName;
-                const rootCol = fkOnChild ? jc.referencedColumn!.databaseName : jc.databaseName;
-                return `${q(alias)}.${q(childCol)} = ${q(this.rootAlias)}.${q(rootCol)}`;
-            })
-            .join(' AND ');
+        let condition: string;
+
+        if (relation.isManyToMany) {
+            // Through the junction table: the related row's key is among those the
+            // junction links to this root row.
+            const owner = relation.isOwning ? relation : relation.inverseRelation;
+            const junction = relation.junctionEntityMetadata ?? owner?.junctionEntityMetadata;
+            const toRoot = relation.isOwning ? owner?.joinColumns : owner?.inverseJoinColumns;
+            const toChild = relation.isOwning ? owner?.inverseJoinColumns : owner?.joinColumns;
+            if (!junction || toRoot?.length !== 1 || toChild?.length !== 1) {
+                throw new BadRequestException(`Cannot use the many-to-many relation '${relationPath}' here`);
+            }
+            const link = `link_${alias}`;
+            condition = `${q(alias)}.${q(toChild[0].referencedColumn!.databaseName)} IN (` +
+                `SELECT ${q(link)}.${q(toChild[0].databaseName)} FROM ${q(junction.tableName)} ${q(link)} ` +
+                `WHERE ${q(link)}.${q(toRoot[0].databaseName)} = ${q(this.rootAlias)}.${q(toRoot[0].referencedColumn!.databaseName)})`;
+        } else {
+            // The FK lives on the child for one-to-many / inverse one-to-one; otherwise
+            // it lives on the root (many-to-one / owning one-to-one).
+            const fkOnChild = relation.isOneToMany || relation.isOneToOneNotOwner;
+            const joinColumns = fkOnChild ? relation.inverseRelation?.joinColumns : relation.joinColumns;
+            if (!joinColumns || joinColumns.length === 0) {
+                throw new BadRequestException(`Cannot build an aggregate for relation '${relationPath}'`);
+            }
+            condition = joinColumns
+                .map((jc) => {
+                    const childCol = fkOnChild ? jc.databaseName : jc.referencedColumn!.databaseName;
+                    const rootCol = fkOnChild ? jc.referencedColumn!.databaseName : jc.databaseName;
+                    return `${q(alias)}.${q(childCol)} = ${q(this.rootAlias)}.${q(rootCol)}`;
+                })
+                .join(' AND ');
+        }
 
         // Skip soft-deleted related rows, as a relation join does: an order whose only
         // invoice was deleted has no invoice for $exists, aggregates and sorting.

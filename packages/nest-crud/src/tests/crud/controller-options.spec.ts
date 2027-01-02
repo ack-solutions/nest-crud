@@ -74,7 +74,7 @@ class StrictDto { @IsString() name: string; }
 @Crud({ entity: Note, path: 'notes', query: { allowedRelations: [] } } as any)
 @Controller('notes') class Notes { constructor(public service: NoteService) {} }
 
-@Crud({ entity: Note, path: 'open/notes', visibleFields: ['member.salary'] } as any)
+@Crud({ entity: Note, path: 'open/notes', visibleFields: ['member.salary'], query: { allowedRelations: ['*'] } } as any)
 @Controller('open/notes') class OpenNotes { constructor(public service: NoteService) {} }
 
 @Crud({ entity: Note, path: 'joined/notes', query: { relations: ['member'], allowedRelations: [] } } as any)

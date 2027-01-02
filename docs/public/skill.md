@@ -91,10 +91,13 @@ protected scope({ request, action }: CrudScopeContext) {
 - Applied after the client filter and after the read hooks; neither can widen it.
 - A column pinned to one value (`{ orgId: 7 }`) is written onto created / updated rows;
   a row that ends up outside the scope is rolled back with `403`.
-- May use hidden columns and to-one relation columns (`'project.orgId'`); not to-many.
+- May use hidden columns, to-one relation columns (`'project.orgId'`) and a direct
+  to-many relation (`'memberships.userId'`, same-row semantics).
+- With a `scope()`, relations are closed to clients until listed in
+  `@Crud({ query: { allowedRelations: [...] } })` (`['*']` opens all).
 - `request` is set for routes of a `@Crud()` controller. Elsewhere use
   `@UseInterceptors(CrudContextInterceptor)` or `CrudContext.run({ request }, fn)`.
-- Related rows (loaded relations, aggregates, cascaded children) are not covered.
+- Rows reached through an allowed relation are not filtered by the rule.
 - The older hooks still work: read hooks (`beforeFindMany` / `beforeFindOne` /
   `beforeCounts`) must **return** the query builder and must not call `.select()`;
   `beforeMutate` criteria are plain columns.

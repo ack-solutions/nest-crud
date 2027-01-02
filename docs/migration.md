@@ -108,6 +108,9 @@ keep it; for those, `create` still behaves as before. Details:
 
 ## Upgrading to 2.7 (values by column type)
 
+The measured comparison with 2.6.1 / 2.6.2 (254 requests, three databases, old and new
+clients) is in [the compatibility review](https://github.com/ack-solutions/nest-crud/blob/main/docs/COMPATIBILITY-2.7.md).
+
 Filter values are now converted by the column's type instead of by how they look. For
 requests that send sensible values nothing changes. These do:
 
