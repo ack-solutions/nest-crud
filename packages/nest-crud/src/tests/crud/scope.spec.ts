@@ -308,9 +308,9 @@ describe.each(targets)('scope (%s)', (_database, connection) => {
             expect(await taskRepo.countBy({ title: 'n' })).toBe(1);
         });
 
-        it('a to-many relation in a scope is a clear developer error, not an open door', async () => {
+        it('a to-many relation behind another relation is a clear developer error, not an open door', async () => {
             tasks.toMany = true;
-            await expect(as(ann, () => tasks.findMany({} as any))).rejects.toThrow('crosses a to-many relation');
+            await expect(as(ann, () => tasks.findMany({} as any))).rejects.toThrow('only a direct to-many relation is supported');
         });
     });
 

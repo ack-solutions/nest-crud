@@ -1,0 +1,167 @@
+# Compatibility review: 2.6.1 / 2.6.2 → the 2.7 build
+
+Written 2027-01-02. Method, data and how to repeat it: [`tools/compat`](../tools/compat/README.md).
+
+## Summary
+
+- One application written for 2.6.x was run unchanged on **2.6.1**, **2.6.2** and the
+  **new build**, on **SQLite, PostgreSQL 16 and MySQL 8.4**, with and without a global
+  `ValidationPipe({ whitelist: true, transform: true })`. Each run sends 254 requests:
+  every route, every operator, paging, relations, aggregates, counts, all writes, plus
+  37 queries built by the JavaScript and Dart clients at 2.5.2, 2.6.2 and the new build.
+- **2.6.1 and 2.6.2 are identical** (0 differences in 1,524 compared results).
+- **2.6.2 and the new build: 1,455 of 1,524 identical.** The 69 differing results are
+  14 distinct cases, all listed below. None removes a route, a query parameter, an
+  operator or a response field.
+- **Old clients keep working against the new server.** The only client query whose
+  result changes is "a text column equals the word `true`", which now matches.
+- **New clients work against the old server**: all 37 queries answer `200` on 2.6.2.
+- Recommendation: **2.7.0**, published first as `2.7.0-beta.1`. Reasoning at the end.
+
+## API surface
+
+| | 2.6.2 | New | Removed |
+|---|---|---|---|
+| Routes (per controller with soft delete) | 37 in the test app | 37 | none |
+| List query parameters | 10 | 10 | none |
+| Filter operators | 29 | 29 | none |
+| Response shapes (`{ items, total }`, arrays, `{ success, message }`, counts) | | unchanged | none |
+| Package exports | 34 | 37 | none (`CrudContext`, `CrudContextInterceptor`, `CrudScope` added) |
+| `@Crud` options | | `visibleFields`, `query.allowedRelations` added | none, none deprecated |
+| Swagger schemas | 24 | 26 (`UpdateMany<Entity>ItemDto` for controllers without a DTO) | none |
+
+## Every change an existing application can observe
+
+"Where" says on how many of the six runs (3 databases × 2 pipe modes) the result differs.
+
+### 1. A text column compared with the words `true` or `null`
+
+| | Request | 2.6.2 | New |
+|---|---|---|---|
+| | `where={"code":"true"}` | no rows (MySQL, SQLite); the row (PostgreSQL) | the row with code `true` |
+| | `where={"code":"null"}` | no rows (treated as "is empty") | the row with code `null` |
+
+- **Why:** the parser guessed a value's type from its look before it knew the column.
+  Values are now converted by the column's type.
+- **Security:** none. Correctness: searches for these words now work, and MySQL no
+  longer compares a text column with a number (`'007' = 7`).
+- **Who is affected:** a screen that sends the *text* `"null"` for a **text** column to
+  mean "empty". **Change:** send JSON `null` or `{ "$isNull": true }`. Non-text columns
+  still read `"null"` as empty.
+
+### 2. A value the column cannot hold
+
+| Request | 2.6.2 | New |
+|---|---|---|
+| `{"age":"abc"}` (number column) | `500` on PostgreSQL; empty list on MySQL / SQLite | `400 Invalid value for 'age': expected a number` |
+| `{"isActive":"maybe"}` (boolean) | `500` on PostgreSQL; empty list on SQLite; **one row on MySQL** (`'maybe'` is read as false) | `400 … expected true or false` |
+| `{"createdAt":{"$gte":"soon"}}` | `500` on PostgreSQL and MySQL; empty list on SQLite | `400 … expected a date` |
+| `{"id":"abc"}` (PostgreSQL uuid) | `500` | `400 … expected a UUID` |
+| `{"role":{"$eq":{"a":1}}}` | `500` on SQLite; empty list on PostgreSQL / MySQL | `400 … expected a single value` |
+
+- **Why:** a wrong value was passed to the database, which answered differently per
+  database, including a wrong match on MySQL.
+- **Security:** a `500` with a database error is replaced by a `400` that names only
+  the field. No data exposure either way.
+- **Who is affected:** a client that relied on an empty `200` for a malformed value.
+  **Change:** send a value of the column's type, or treat `400` as "no results".
+
+### 3. Bulk update without a DTO
+
+| Request | Mode | 2.6.2 | New |
+|---|---|---|---|
+| `PUT /posts/bulk` `{ bulk: [{ likes: 1 }] }` (no id) | both | `200 []` (item skipped) | `400 bulk.0.id should not be empty` |
+| `PUT /posts/bulk` `{ bulk: [{ id, likes: 12 }] }` | global whitelist pipe | `200 []` (the pipe stripped the id: nothing updated) | `200` with the rows |
+
+- **Why:** items were untyped, so nothing was validated, and a whitelist pipe removed
+  the id every item needs. Items are now the same class as the single route's body
+  plus a required id.
+- **Security:** bulk bodies skipped all validation that the single route applied.
+- **Who is affected:** a client that sends bulk items without ids and expects them to
+  be ignored. **Change:** send the id. (An id that matches no row is still skipped.)
+- With an entity that has no validation decorators and a global whitelist pipe, the
+  pipe still strips the other properties, exactly as on the single route. Use a DTO.
+
+### 4. Only when the application sets an option that used to do nothing
+
+These never appear for an app that did not set the option.
+
+| Option | 2.6.2 | New | Note |
+|---|---|---|---|
+| `select` on a controller | ignored | default columns of lists | responses get smaller |
+| `query.relations` | ignored | always-joined relations | responses get larger |
+| `messages` on a controller | ignored (global only) | used | |
+| global `validation` | ignored | applied to every controller | bodies may start to be refused |
+| `validation: false` | pipe still ran | pipe off | |
+| `debug` | ignored (env var only) | used | |
+
+**Change:** review these options if you set them; remove any you did not mean.
+
+### 5. Not visible in the comparison, still changed
+
+| Change | Before | New | Who is affected |
+|---|---|---|---|
+| Sorted lists | rows that tie on the sort key in database order | primary key added as the last sort key | nobody in the battery (same order on all three databases); pages of tied rows become stable |
+| A controller method named `restore` / `deleteFromTrash` / `restoreMany` / `deleteFromTrashMany` with `softDelete` off | exposed as that HTTP route | not a route | an app that relied on the accident: add your own `@Put(':id/restore')` |
+| A handler inherited from a base controller class | one of the controllers answered `404` | works on each | none negatively |
+| `$exists` on a hidden relation | answered | `400` | a client probing a hidden relation |
+| Many-to-many in `$exists` / aggregates | `400` | works | none negatively |
+| Swagger ids for numeric / text primary keys | "string, uuid" | the real type | generated API clients may regenerate types |
+| `lodash` dependency | installed | removed | an app importing `lodash` without declaring it |
+| Every `@Crud()` controller | | has `CrudContextInterceptor` | none (it only stores the request) |
+
+### 6. New, and only when used
+
+`scope()`, `visibleFields`, `query.allowedRelations`. One rule comes with `scope()`:
+on a controller whose service defines it, relations are closed to clients until listed
+in `query.allowedRelations` (`['*']` opens all). A service without `scope()` is not
+affected.
+
+## Clients
+
+| Client | Server 2.6.2 | New server |
+|---|---|---|
+| JS 2.5.2 (23 queries) | 21 answer as the new client does; `where(x, null)` throws in the client; `'$100'` is sent as an operator (`400`) | same as on 2.6.2, plus the `true` case of change 1 |
+| JS 2.6.2 | all `200` | all `200`, identical to the new client |
+| JS new | all `200`, same results as on the new server (PostgreSQL) | all `200` |
+| Dart 2.5.2 (14 queries) | 12 as the new client; a `DateTime` value throws in the client; `'$100'` `400` | same |
+| Dart 2.6.2 / new | all `200` | all `200` |
+
+No server change requires a client upgrade, and no client change requires a server
+upgrade. The 2.5.2 client defects were fixed in the 2.6.1 clients.
+
+## Test results
+
+| Suite | Result |
+|---|---|
+| Version comparison (this document) | 18 runs × 254 results; differences exactly the 14 cases above |
+| Unit, three databases, Jest CommonJS mode | 635 pass |
+| Unit, three databases, Jest ES-module mode | 635 pass |
+| CI: oldest stack (Node 20, NestJS 10, Swagger 7, TypeORM 0.3.21) | pass (run on the pull request) |
+| CI: locked stack (NestJS 11) + Postgres end-to-end | pass |
+| CI: latest stack (NestJS 12, TypeORM 1.x, class-validator 0.15) | pass |
+| Smoke of the built package, three databases | pass |
+| JS client / Dart client | 112 / 48 pass |
+
+## 2.7.0 or 3.0.0?
+
+**2.7.0.**
+
+- Nothing is removed or renamed: routes, parameters, operators, response shapes,
+  exports and options are a superset of 2.6.2.
+- Old and new clients work against old and new servers.
+- Of 254 requests from an unchanged application, the ones whose result changes are:
+  two searches that were wrong before (change 1), five malformed values that now get a
+  clear `400` (change 2), and a bulk item without an id (change 3).
+- Changes 2 and 3 are "a request that was tolerated is now refused". Under the
+  strictest reading of semantic versioning that is breaking. They are treated as fixes
+  here because the old answers were errors or silent no-ops: a database `500`, a wrong
+  match on MySQL, an update that updated nothing.
+
+What would justify 3.0.0 instead: if you know of applications that depend on an empty
+`200` for malformed filter values, or on bulk items without ids being ignored. In that
+case the same code can be published as 3.0.0 with this document as its migration guide;
+no code would differ.
+
+Safest path either way: publish `2.7.0-beta.1` (npm `beta` tag; `latest` stays 2.6.2),
+run your own applications against it, then publish 2.7.0.

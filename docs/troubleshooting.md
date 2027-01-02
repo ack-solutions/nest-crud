@@ -48,6 +48,12 @@ that proxies/CDNs enforce (~8 KB → `414 Request-URI Too Large`). Keep reads as
 the common case, and send the rare large query in a POST body handled as a GET — see
 [Large queries](./large-queries.md).
 
+## A relation returns 400 "Invalid relation" after adding `scope()`
+
+On a controller whose service defines `scope()`, relations are closed to clients until
+listed: `@Crud({ query: { allowedRelations: ['items'] } })`. See
+[Scope → Relations of a scoped service](./scope.md#relations-of-a-scoped-service).
+
 ## Which databases are tested?
 
 The test suite runs on **PostgreSQL 16**, **MySQL 8.4** and **SQLite** (sql.js). Other

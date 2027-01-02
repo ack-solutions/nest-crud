@@ -35,9 +35,10 @@ export interface CrudQueryOptions {
      * path (`'profile.addresses'`) also allows the paths leading to it (`'profile'`).
      * The relations in `relations` above are always allowed.
      *
-     * Omitted: every relation that is not hidden, as before. Set it on a controller
-     * whose service has a `scope()`: a relation leads to rows of another entity,
-     * which that scope does not cover.
+     * Omitted: every relation that is not hidden. **Except** on a controller whose
+     * service defines a `scope()`: there, no relation is open until it is listed,
+     * because a relation leads to rows of another entity, which that scope does not
+     * cover. `['*']` opens every relation.
      */
     allowedRelations?: string[];
 }

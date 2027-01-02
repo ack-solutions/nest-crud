@@ -14,11 +14,15 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
     private joinQueryBuilder: JoinQueryBuilder<T>;
     private helper: QueryBuilderHelper<T>;
 
-    constructor(private readonly repository: Repository<T>) {
+    constructor(
+        private readonly repository: Repository<T>,
+        /** `closedRelations`: see {@link QueryBuilderHelper}. */
+        options: { closedRelations?: boolean } = {},
+    ) {
         // Create QueryBuilder with the entity name as alias (e.g., 'User')
         this.builder = this.repository.createQueryBuilder(this.repository.metadata.targetName);
 
-        this.helper = new QueryBuilderHelper(this.repository, this.builder);
+        this.helper = new QueryBuilderHelper(this.repository, this.builder, options.closedRelations);
         this.whereQueryBuilder = new WhereQueryBuilder(this.helper);
         this.joinQueryBuilder = new JoinQueryBuilder(this.helper);
     }
@@ -54,13 +58,15 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
 
         const helper = new QueryBuilderHelper(repository, builder);
         const entity = repository.metadata.name;
+        const quote = helper.getIdentifierQuote();
+        const where = new WhereQueryBuilder(helper);
+        where.setParamsPrefix('scope_param_');
+
+        // A root column, or a column of a to-one relation (joined as needed).
         const resolver: LhsResolver = (key) => {
             const field = helper.resolve(key);
             if (field.kind !== 'column') {
                 throw new Error(`${entity}: scope() names '${key}', which is not a column`);
-            }
-            if (field.toMany) {
-                throw new Error(`${entity}: scope() cannot filter on '${key}' yet: it crosses a to-many relation`);
             }
             const parts = key.split('.');
             for (let i = 1; i <= field.relations.length; i++) {
@@ -72,9 +78,56 @@ export class FindQueryBuilder<T extends ObjectLiteral> {
             return { expr: helper.getColumnSql(key), allowed: true, type: field.valueType };
         };
 
-        const where = new WhereQueryBuilder(helper);
-        where.setParamsPrefix('scope_param_');
-        const { query, params } = where.buildWhereQueryAndParams(scope, resolver);
+        // Conditions on a to-many relation ("the user is among its members") become
+        // one EXISTS per relation and level, so they are met by the same related row
+        // and never multiply the root rows.
+        const compile = (node: Record<string, any>): { query: string; params: Record<string, any> } => {
+            const queries: string[] = [];
+            const params: Record<string, any> = {};
+            const plain: Record<string, any> = {};
+            const related = new Map<string, Record<string, any>>();
+
+            for (const key of Object.keys(node)) {
+                if (key === '$and' || key === '$or') {
+                    const parts = (node[key] as Record<string, any>[]).map(compile).filter((part) => part.query);
+                    parts.forEach((part) => Object.assign(params, part.params));
+                    if (parts.length) {
+                        queries.push(`(${parts.map((part) => `(${part.query})`).join(key === '$and' ? ' AND ' : ' OR ')})`);
+                    }
+                    continue;
+                }
+                const field = helper.resolve(key);
+                if (field.kind === 'column' && field.toMany) {
+                    if (field.relations.length !== 1) {
+                        throw new Error(`${entity}: scope() cannot filter on '${key}': only a direct to-many relation is supported`);
+                    }
+                    const relation = field.relations[0].propertyName;
+                    related.set(relation, { ...related.get(relation), [key.slice(relation.length + 1)]: node[key] });
+                } else {
+                    plain[key] = node[key];
+                }
+            }
+
+            if (Object.keys(plain).length) {
+                const part = where.buildWhereQueryAndParams(plain, resolver);
+                if (part.query) { queries.push(part.query); Object.assign(params, part.params); }
+            }
+            for (const [relation, conditions] of related) {
+                const { table, alias, condition } = helper.correlation(relation);
+                const part = where.buildWhereQueryAndParams(conditions, (key) => {
+                    const field = helper.resolve(`${relation}.${key}`);
+                    if (field.kind !== 'column' || field.relations.length !== 1) {
+                        throw new Error(`${entity}: scope() names '${relation}.${key}', which is not a column`);
+                    }
+                    return { expr: `${quote}${alias}${quote}.${quote}${field.column!.databaseName}${quote}`, allowed: true, type: field.valueType };
+                });
+                queries.push(`EXISTS (SELECT 1 FROM ${quote}${table}${quote} ${quote}${alias}${quote} WHERE ${condition} AND (${part.query}))`);
+                Object.assign(params, part.params);
+            }
+            return { query: queries.join(' AND '), params };
+        };
+
+        const { query, params } = compile(scope);
         if (!query) {
             // A scope that compiles to no condition would mean "everything".
             throw new ForbiddenException();

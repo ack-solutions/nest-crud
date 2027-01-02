@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { EntityManager, FindOptionsWhere, In, Raw, Repository, SaveOptions, SelectQueryBuilder } from 'typeorm';
+import { And, EntityManager, Equal, FindOperator, FindOptionsWhere, In, Raw, Repository, SaveOptions, SelectQueryBuilder } from 'typeorm';
 import type { DeepPartial } from 'typeorm';
 
 import { BaseEntity } from '../base-entity';
@@ -429,6 +429,11 @@ export class CrudService<T extends BaseEntity> {
         return CrudScope.all;
     }
 
+    /** Whether this service defines a `scope()` of its own. */
+    private hasScope(): boolean {
+        return this.scope !== CrudService.prototype.scope;
+    }
+
     /**
      * The scope for an action: `null` for no restriction, `false` for no row, or the
      * filter. Anything else the hook returned is refused, so a mistake cannot open
@@ -760,7 +765,7 @@ export class CrudService<T extends BaseEntity> {
      * point alongside the `beforeFindMany` hook).
      */
     protected createFindQueryBuilder(): FindQueryBuilder<T> {
-        return new FindQueryBuilder(this.repository);
+        return new FindQueryBuilder(this.repository, { closedRelations: this.hasScope() });
     }
 
     /**
@@ -770,7 +775,7 @@ export class CrudService<T extends BaseEntity> {
      * aggregate requests as well.
      */
     protected createAggregateQueryBuilder(): AggregateQueryBuilder<T> {
-        return new AggregateQueryBuilder(this.repository);
+        return new AggregateQueryBuilder(this.repository, { closedRelations: this.hasScope() });
     }
 
     /**
@@ -1338,22 +1343,28 @@ export class CrudService<T extends BaseEntity> {
             return where;
         }
 
-        // With a scope, the rows to write are first selected through it (trashed rows
-        // included: restore and trash need them, the other writes filter them out
-        // themselves), then named by id. A row outside the scope is simply not there:
-        // `404` on a single write, skipped in a bulk one.
-        const primaryKey = this.repository.metadata.primaryColumns[0].propertyName;
-        let ids: ID[] = [];
-        if (scope !== false) {
-            const builder = this.repository.createQueryBuilder(this.repository.metadata.targetName)
-                .withDeleted()
-                .where(where as any);
-            FindQueryBuilder.restrict(this.repository, builder, scope);
-            ids = (await builder.select(`${builder.alias}.${primaryKey}`).getMany()).map((row: any) => row[primaryKey]);
-        }
+        // With a scope, the write itself carries it: "…and the id is among the rows
+        // the scope allows" is part of the statement's WHERE, so the check and the
+        // write cannot be separated by another request. Trashed rows are included
+        // (restore and trash need them; the other writes exclude them themselves).
+        // A row outside the scope is simply not there: `404` on a single write,
+        // skipped in a bulk one.
+        const primary = this.repository.metadata.primaryColumns[0];
+        const escape = (name: string) => this.repository.manager.connection.driver.escape(name);
+        const inner = this.repository.createQueryBuilder(`scoped_${this.repository.metadata.targetName}`).withDeleted();
+        FindQueryBuilder.restrict(this.repository, inner, scope);
+        const sql = inner.select(`${inner.alias}.${primary.propertyName}`, 'scoped_id').getQuery();
+        // The extra SELECT level lets MySQL update a table it also reads in the subquery.
+        const inScope = Raw(
+            (column) => `${column} IN (SELECT ${escape('scoped_id')} FROM (${sql}) ${escape('in_scope')})`,
+            inner.getParameters(),
+        );
+        const given = (where as any)[primary.propertyName];
         return {
             ...(where as any),
-            [primaryKey]: ids.length ? In(ids) : Raw(() => '1 = 0'),
+            [primary.propertyName]: given === undefined
+                ? inScope
+                : And(given instanceof FindOperator ? given : Equal(given), inScope),
         } as FindOptionsWhere<T>;
     }
 
