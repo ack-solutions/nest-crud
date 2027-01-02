@@ -1,3 +1,9 @@
+## 2.7.0
+
+- Version aligned with the `@ackplus/nest-crud` 2.7.0 release (server-side: filter values by
+  column type, `crudScope()`, two security fixes). No changes to the Dart query builder;
+  queries built by 2.5.2 and later keep working against the new server.
+
 ## 2.7.0-beta.2
 
 - Pre-release aligned with `@ackplus/nest-crud` 2.7.0-beta.2 (server-side: the scope hook

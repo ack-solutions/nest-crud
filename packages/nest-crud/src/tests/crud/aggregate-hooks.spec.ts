@@ -116,6 +116,15 @@ describe.each(databases)('pages of a list with aggregates (%s)', (_name, connect
         if (order === 'n') expect(rows.map((row) => row.n)).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0]);
     });
 
+    it('grouped counts come in the order of their key', async () => {
+        const repo = ds.getRepository(Unit);
+        await repo.save(['m', 'a', 'z', 'a', 'k', 'z', 'b'].map((code) => ({ code })));
+        const result = await new CrudService(repo).counts({ groupByKey: 'code' } as any);
+        expect(result.data!.map((row: any) => `${row.code}${row.count}`)).toEqual(['a2', 'b1', 'k1', 'm1', 'own1', 'z2']);
+        const byRank = await teams.counts({ groupByKey: ['sortRank'], filter: { relations: ['players'] } } as any);
+        expect(byRank.data!.map((row: any) => [Number(row.sortRank), row.count])).toEqual([[0, 3], [1, 3], [2, 3]]);
+    });
+
     it('having still filters, and counts only what it keeps', async () => {
         const page = await teams.findMany({ aggregates, having: { n: { $gte: 6 } }, order: { teamName: 'ASC' }, take: 2 } as any);
         expect(page.total).toBe(3);

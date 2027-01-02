@@ -879,6 +879,9 @@ export class CrudService<T extends BaseEntity> {
             const sql = `${escape(query.alias)}.${escape(column.databaseName)}`;
             query.addSelect(sql, key);
             query.addGroupBy(sql);
+            // Groups come in the order of their key. Databases used to do this by themselves
+            // for a DISTINCT count; a plain count leaves the order open.
+            query.addOrderBy(sql, 'ASC');
         });
         query.limit(1000);
 
