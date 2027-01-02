@@ -130,6 +130,7 @@ Also in 2.7:
 | `{ "logs": { "$exists": true } }` on a hidden relation | answered | `400`, like any hidden field |
 | global `validation` options | ignored | applied to every controller (a controller's own `validation` is merged over them; `false` turns the pipe off) |
 | `select` / `messages` / `debug` / `query.relations` on a controller | ignored | applied as documented |
+| a controller method named `restore` / `deleteFromTrash` / `restoreMany` / `deleteFromTrashMany`, with `softDelete` off | exposed as that route | not a route (turn `softDelete` on, or add your own `@Put()` to keep it) |
 | Swagger: ids | always "string, uuid" | a number for numeric keys, plain text for other keys |
 
 `hiddenFields` keeps its meaning (the field is hidden for the entity everywhere). New:

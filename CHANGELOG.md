@@ -41,6 +41,12 @@ See [Upgrading to 2.7](./MIGRATION.md#upgrading-to-27-values-by-column-type) for
   plain text for other keys, a UUID only for UUID keys. Lists of numeric ids are no
   longer required to be text.
 - `$exists` on a hidden relation is refused like any hidden field.
+- **A controller method that shares a trash route's name is not a route when soft
+  delete is off.** A method called `restore` or `deleteFromTrash` on a controller
+  without `softDelete` was registered as that HTTP route.
+- **A handler inherited from a base class works on every controller that inherits it.**
+  The controllers shared one function, so its route, guards and Swagger entry were
+  overwritten: one controller answered `404` and guards could land on the wrong one.
 
 ### Changed
 

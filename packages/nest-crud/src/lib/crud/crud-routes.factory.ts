@@ -474,6 +474,16 @@ export class CrudRoutesFactory {
                 const shouldOverride = hasExisting;
 
                 if (shouldOverride) {
+                    // A handler inherited from a base class is one function shared by
+                    // every controller that extends it, and route metadata (path,
+                    // guards, Swagger) lives on the function: the controllers would
+                    // overwrite each other. Give this controller its own method.
+                    if (!Object.prototype.hasOwnProperty.call(this.targetProto, route.name)) {
+                        const inherited = this.targetProto[route.name];
+                        const own = function (this: any, ...args: any[]) { return inherited.apply(this, args); };
+                        Object.defineProperty(own, 'name', { value: route.name });
+                        Object.defineProperty(this.targetProto, route.name, { value: own, writable: true, configurable: true });
+                    }
                     // User has defined their own handler - preserve it and apply metadata
                     // The handler already exists, so we skip creating a new one
                     // but still apply all the metadata (decorators, guards, interceptors, etc.)
@@ -506,7 +516,9 @@ export class CrudRoutesFactory {
      */
     protected enableRoutes(routesSchema: RouteOptionsWithName[]) {
         routesSchema.forEach((route) => {
-            if (route.enabled && this.targetProto[route.name]) {
+            // `canCreateRoute` again: a controller method that merely shares a route's
+            // name (`restore` with soft delete off) must not become that route.
+            if (route.enabled && this.canCreateRoute(route.name) && this.targetProto[route.name]) {
                 // Ensure method exists and is a function before registering
                 const method = this.targetProto[route.name];
                 if (typeof method === 'function') {
