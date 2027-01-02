@@ -159,6 +159,10 @@ export class WhereQueryBuilder {
                 ('$exists' in value || '$notExists' in value) &&
                 this.helper.getRelationMetadata(key)
             ) {
+                // A hidden relation (or one not on the controller's list) does not exist.
+                if (this.helper.isHiddenField(key)) {
+                    throw new BadRequestException(`Invalid filter field: '${key}'`);
+                }
                 const existsClause = this.buildRelationExists(key, value);
                 if (existsClause) {
                     queryParts.push(existsClause);

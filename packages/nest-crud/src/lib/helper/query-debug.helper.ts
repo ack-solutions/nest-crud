@@ -1,3 +1,6 @@
+import { CrudContext } from './crud-context';
+import { CrudConfigService } from '../service/crud-config.service';
+
 const ENV_DEBUG_VALUES = ['true', '1'];
 
 const isEnvDebugEnabled = () => {
@@ -16,7 +19,11 @@ export class QueryDebugger {
         private readonly label: string,
         override?: boolean
     ) {
-        this.enabled = typeof override === 'boolean' ? override : isEnvDebugEnabled();
+        // `NEST_CRUD_DEBUG=true`, `@Crud({ debug: true })` on the controller handling the
+        // request, or `debug: true` in the global config.
+        this.enabled = typeof override === 'boolean'
+            ? override
+            : isEnvDebugEnabled() || !!(CrudContext.get()?.options?.debug ?? CrudConfigService.config.debug);
     }
 
     log(message: string, payload?: unknown) {

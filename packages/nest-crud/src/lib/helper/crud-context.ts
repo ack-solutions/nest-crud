@@ -2,10 +2,15 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Observable } from 'rxjs';
 
+import { CRUD_OPTIONS_METADATA } from '../constants';
+import type { CrudOptions } from '../interface/crud';
+
 /** What the package knows about the call in progress. */
 export interface CrudRequestContext {
     /** The HTTP request, when the call came through a controller. */
     request?: any;
+    /** The `@Crud()` options of the controller handling the request. */
+    options?: Partial<CrudOptions>;
 }
 
 const storage = new AsyncLocalStorage<CrudRequestContext>();
@@ -39,8 +44,9 @@ export const CrudContext = {
 export class CrudContextInterceptor implements NestInterceptor {
     intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
         const request = context.switchToHttp().getRequest();
+        const options = Reflect.getMetadata(CRUD_OPTIONS_METADATA, context.getClass());
         return new Observable((subscriber) =>
-            CrudContext.run({ request }, () => next.handle().subscribe(subscriber)),
+            CrudContext.run({ request, options }, () => next.handle().subscribe(subscriber)),
         );
     }
 }

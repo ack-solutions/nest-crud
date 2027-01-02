@@ -3,6 +3,7 @@ import { getSchemaPath, ApiProperty } from '@nestjs/swagger';
 import { R } from './reflection.helper';
 import { CrudActionsEnum } from '../interface/crud';
 import { objKeys } from '../utils';
+import { entityPrimaryKey } from './validation.helper';
 
 
 import pluralize from 'pluralize';
@@ -687,7 +688,7 @@ export class Swagger {
     /**
      * Sets up Swagger path parameters documentation
      */
-    static setPathParamsForRoute(method: any, name: CrudActionsEnum): void {
+    static setPathParamsForRoute(method: any, name: CrudActionsEnum, entity?: any): void {
         const metadata = Swagger.getParams(method);
         const withPrimary: CrudActionsEnum[] = [
             CrudActionsEnum.FIND_ONE,
@@ -701,8 +702,10 @@ export class Swagger {
 
         // Add primary ID parameter for routes that need it
         if (withPrimary.includes(name)) {
+            // From the entity's own primary key: a UUID, a number, or other text.
+            const kind = entity ? entityPrimaryKey(entity).kind : 'uuid';
             params.id = {
-                type: 'uuid',
+                type: kind === 'number' ? 'number' : kind === 'uuid' ? 'uuid' : 'string',
                 primary: true,
             };
         }

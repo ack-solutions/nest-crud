@@ -80,7 +80,10 @@ example above), a call with no context cannot see everything by accident.
 - **Related rows are their own entity.** The scope of `OrderService` decides which
   orders are visible. Rows loaded through a relation (`relations: ["items"]`), counted
   by an aggregate, or created by cascade belong to another entity and are not filtered
-  by this rule. Hide a relation that must not be loaded with `@CrudHidden()`.
+  by this rule. A nested path can lead far: `task → assignee → assignee.projects`
+  reaches every project of that person. Control it on the controller with
+  `query: { allowedRelations: ['project', 'assignee'] }` (only these may be loaded,
+  filtered, sorted or aggregated), or hide a relation with `@CrudHidden()`.
 - **A to-many relation cannot be used in a scope yet** (`{ 'members.userId': 5 }`); it
   is a clear error, never an open door. Filtering through to-many relations is planned.
 - The rows a write may touch are selected first and then written by id. Between the

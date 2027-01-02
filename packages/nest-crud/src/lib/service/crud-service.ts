@@ -40,7 +40,7 @@ export class CrudService<T extends BaseEntity> {
      * `CrudConfigService.load({ messages })`. Falls back to the English default.
      */
     protected msg(key: keyof CrudMessages, fallback: string): string {
-        return CrudConfigService.config.messages?.[key] ?? fallback;
+        return CrudContext.get()?.options?.messages?.[key] ?? CrudConfigService.config.messages?.[key] ?? fallback;
     }
 
     /**

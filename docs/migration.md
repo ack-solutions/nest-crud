@@ -124,6 +124,20 @@ requests that send sensible values nothing changes. These do:
 If a screen sends the text `"null"` to mean "empty" for a **text** column, send a real
 `null` (JSON) or `{ "$isNull": true }` instead.
 
+Also in 2.7:
+
+| Request or setting | Before | 2.7 |
+|---|---|---|
+| bulk create / update **without a DTO** | items were not validated | each item is validated like the single route's body, and a bulk update item needs its id |
+| `{ "logs": { "$exists": true } }` on a hidden relation | answered | `400`, like any hidden field |
+| global `validation` options | ignored | applied to every controller (a controller's own `validation` is merged over them; `false` turns the pipe off) |
+| `select` / `messages` / `debug` / `query.relations` on a controller | ignored | applied as documented |
+| a controller method named `restore` / `deleteFromTrash` / `restoreMany` / `deleteFromTrashMany`, with `softDelete` off | exposed as that route | not a route (turn `softDelete` on, or add your own `@Put()` to keep it) |
+| Swagger: ids | always "string, uuid" | a number for numeric keys, plain text for other keys |
+
+`hiddenFields` keeps its meaning (the field is hidden for the entity everywhere). New:
+`visibleFields` shows a hidden field on one controller.
+
 ### Replacing tenant hooks with `scope()` (optional)
 
 If a base service scopes by tenant in `beforeFindMany`, `beforeFindOne`, `beforeCounts`,
